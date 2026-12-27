@@ -52,7 +52,7 @@ enum Pic {
 
     /// The backdrop: the cover cut into the grooves of a giant record, purple on black. Drawn once per song.
     static func grooves(_ cover: CGImage?, w: Int = 660, h: Int = 1430) -> CGImage? {
-        let side = Int(Double(w) * 1.9), g = cover.map { grey($0, 220, 220) }
+        let side = Int(Double(w) * 2.3), g = cover.map { grey($0, 220, 220) }
         let cx = Double(w) / 2, cy = Double(h) * 0.33, left = cx - Double(side) / 2, top = cy - Double(side) * 0.5
         var sum = 0.0
         if let g { sum = g.reduce(0.0) { $0 + Double($1) } / Double(g.count) / 255 }
@@ -68,7 +68,7 @@ enum Pic {
                     if u >= 0, v >= 0, u < 219, v < 219 {
                         let i = Int(u), j = Int(v), fu = u - Double(i), fv = v - Double(j)
                         let p = (Double(g[j * 220 + i]) * (1 - fu) + Double(g[j * 220 + i + 1]) * fu) * (1 - fv) + (Double(g[(j + 1) * 220 + i]) * (1 - fu) + Double(g[(j + 1) * 220 + i + 1]) * fu) * fv
-                        tone = p / 255 * gain
+                        tone = p / 255 * gain * min(1, (219 - v) / 95)  // melts away, no edge
                     }
                 }
                 let light = pow(cos(a + 2.25) * 0.5 + 0.5, 22) + 0.7 * pow(cos(a + 0.62) * 0.5 + 0.5, 30)

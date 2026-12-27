@@ -23,7 +23,8 @@ struct FindView: View {
                     }.listRowBackground(Color.clear)
                 }
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).background(Color.night.ignoresSafeArea())
+            .listStyle(.plain).scrollContentBackground(.hidden)
+            .background { Backdrop(url: Player.shared.item?.preview == true ? nil : Player.shared.item?.cover, dim: 0.55) }
             .overlay {
                 if busy, scope == 0 ? videos.isEmpty : lists.isEmpty { ProgressView() }
                 else if let error { ContentUnavailableView("Can't Search", systemImage: "wifi.exclamationmark", description: Text(error)) }
@@ -38,6 +39,9 @@ struct FindView: View {
             .autocorrectionDisabled()
             .navigationDestination(for: Playlist.self) { PlaylistView(list: $0) }
             .task(id: Ask(q: query, scope: scope)) { await search() }
+            #if DEBUG
+            .task { if UserDefaults.standard.string(forKey: "check") == "search" { query = "Drake" } }
+            #endif
         }
     }
     private func search() async {

@@ -34,6 +34,7 @@ struct Root: View {
         .onChange(of: phase, initial: true) { _, p in if p == .active { Task { await lib.scan() } } }
         #if DEBUG
         .task { await Check.run(tab: $tab, open: $open) }
+        .sheet(item: Binding(get: { Check.show.song }, set: { Check.show.song = $0 })) { CheckSheet(song: $0) }
         #endif
     }
 }

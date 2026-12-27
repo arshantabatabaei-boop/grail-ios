@@ -2,7 +2,23 @@
 import SwiftUI
 
 /// Simulator checks on made-up songs. Not in the real app.
+@MainActor @Observable final class CheckShow { var song: Song?; var what = "" }
+struct CheckSheet: View {
+    let song: Song
+    @State private var art: Art?
+    @State private var keep: [ClosedRange<Double>]?
+    var body: some View {
+        switch Check.show.what {
+        case "cover": NavigationStack { CoverPicker(query: "Drake", art: $art) }
+        case "adjust": NavigationStack { CropView(source: try? Data(contentsOf: URL.documentsDirectory.appending(path: "wide.jpg")), art: $art) }
+        case "cut": NavigationStack { CutView(song: song, keep: $keep) }
+        case "clean": CleanView()
+        default: EditView(song: song)
+        }
+    }
+}
 @MainActor enum Check {
+    static let show = CheckShow()
     static func run(tab: Binding<Int>, open: Binding<Bool>) async {
         let d = UserDefaults.standard, lib = Library.shared, docs = URL.documentsDirectory
         guard let mode = d.string(forKey: "check") else { return }
@@ -11,13 +27,15 @@ import SwiftUI
         for _ in 0..<100 { try? await Task.sleep(for: .milliseconds(200)); if !lib.reading, !lib.songs.isEmpty { break } }
         if mode == "find" { tab.wrappedValue = 1; return }
         if mode == "play" || mode == "mini" { if let s = lib.songs.first(where: { $0.cover }) { Player.shared.play(s, in: lib.songs) }; if mode == "play" { try? await Task.sleep(for: .seconds(1)); open.wrappedValue = true }; return }
+        if mode == "search" { tab.wrappedValue = 1; return }
+        if ["edit", "cover", "adjust", "cut", "clean"].contains(mode) { show.what = mode; show.song = lib.songs.first { $0.cover }; return }
         guard mode == "test" else { return }
         var log: [String] = []
         func say(_ n: String, _ ok: Bool, _ x: String = "") { log.append("\(ok ? "PASS" : "FAIL") \(n) \(x)"); try? log.joined(separator: "\n").write(to: docs.appending(path: "result.txt"), atomically: true, encoding: .utf8) }
         func disk() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: demo.path)) ?? []).sorted() }
         say("read", lib.songs.count == disk().filter { !$0.hasSuffix("txt") }.count, "\(lib.songs.count) songs")
         for ext in ["mp3", "m4a"] {
-            guard var s = lib.songs.first(where: { $0.file.hasSuffix(ext) }) else { say(ext, false, "missing"); continue }
+            guard var s = lib.songs.first(where: { $0.file.hasSuffix(ext) && $0.duration > 15 }) else { say(ext, false, "missing"); continue }
             let id = s.id, first = s.file, secs = s.duration
             do {
                 try await lib.save(s, .init(title: "New ’Name’", artist: "Someone"))
