@@ -212,6 +212,7 @@ enum Names {
         let dash = RX("^(.+?)\\s+[-–—|]\\s+(.+)$").first(title) ?? RX("^(.+?)\\s*[-–—]\\s+(.+)$").first(title)
         if let m = dash, let a = m[1], let t = m[2], a.split(separator: " ").count <= 9 { (title, artist) = (t, a) }
         else if let m = RX("^(.+?)\\s+[\"“](.+?)[\"”]\\s*(.*)$").first(title), let a = m[1], let t = m[2] { (title, artist) = ("\(t) \(m[3] ?? "")", a) }
+        else if let g = unglue(title, "") { (title, artist) = g }  // "Drake-SOD"
         else if let f = NICK.first(where: { $0.0.contains(" ") && title.lowercased().hasPrefix($0.0.lowercased() + " ") && title.count > $0.0.count + 2 }) {
             artist = f.0; title = String(title.dropFirst(f.0.count)).trim(" -:|")
         }
@@ -285,11 +286,78 @@ enum Names {
         return true
     }
 
+    /// Channels that post other people's songs. Their name is never the artist.
+    static let leaker = RX("\\b(unreleased|leaks?|leaked|leaker|leakz|grails?|snippets?|archives?|vault|lyrics?|hub|got the|type beats?|beats|slowed|reverb|nightcore|audios?|uploads?|uploader|fan ?page|songs?|music|tv|channel|exclusives?|hip.?hop|rap|playlists?|daily|world|unofficial)\\b")
+    static let glued = RX("^\\s*([^-–—]+?)\\s*[-–—]\\s*(.+?)\\s*$")
+
+    /// "Drake-SOD" is SOD by Drake, however little space there is around the dash. nil when there is nothing to split.
+    static func unglue(_ title: String, _ artist: String) -> (String, String)? {
+        guard glued.has(bracket.sub(title) { _ in " " }), let m = glued.first(title), let left = m[1], let right = m[2] else { return nil }
+        let sure = !artist.isEmpty && allKnown(artist)
+        if allKnown(left), !sure || has(people(artist), people(left)[0]) { return (right, left) }
+        if allKnown(right), !sure { return (left, bracket.sub(right) { _ in "" }) }
+        return nil
+    }
+    private static let nicks = look.keys.filter { $0.count > 3 }.sorted { ($0.count, $1) > ($1.count, $0) }
+    private static func word(_ n: String) -> RX { RX("(?<!\\w)" + NSRegularExpression.escapedPattern(for: n) + "(?!\\w)") }
+    /// The artists we know that are named in a text, longest names first.
+    static func spotted(_ text: String) -> [String] {
+        let k = key(text)
+        var out: [String] = []
+        for n in nicks where k.contains(n) && word(n).has(k) && !out.contains(look[n]!) { out.append(look[n]!) }
+        return out
+    }
+    static func isArtist(_ name: String) async -> Bool {
+        guard let d = try? await Net.json("https://api.deezer.com/search/artist", ["q": name, "limit": "5"]) else { return false }
+        return d["data"].array.contains { plain($0["name"].string ?? "") == plain(name) && ($0["nb_fan"].double ?? 0) >= 300 }
+    }
+    /// Who really made it, when the artist came from the channel's name. The artist is empty if nobody knows.
+    static func rightful(_ title: String, _ artist: String, _ uploads: ((String) async throws -> [(String, String)])?) async -> (String, String) {
+        if let g = unglue(title, artist) { return g }
+        if artist.isEmpty || allKnown(artist) { return (title, artist) }
+        if allKnown(title) { return (artist, title) }  // "SOD - Drake"
+        let leaks = leaker.has(artist)
+        if let m = glued.first(title), let l = m[1], let r = m[2], l.count > 2 {
+            var free = leaks
+            if !free { free = !(await isArtist(artist)) }
+            if free, await isArtist(l) { return (r, l) }
+        }
+        if !leaks { return (title, artist) }
+        if await isArtist(artist) { return (title, artist) }
+        let who = spotted(title)
+        if !who.isEmpty {  // "SOD Drake unreleased"
+            var rest = key(title)
+            for n in look.keys.filter({ who.contains(look[$0]!) }).sorted(by: { $0.count > $1.count }) { rest = word(n).sub(rest) { _ in " " } }
+            let keep = Set(rest.split(separator: " ").map(String.init)), whole = RX("^(?:" + noise.re.pattern + ")$")
+            let left = title.split(whereSeparator: \.isWhitespace).map(String.init).filter { keep.contains(key($0)) && !whole.has($0.trim("()[]")) }
+            if !left.isEmpty { return (left.joined(separator: " ").trim(" -–—|()[]"), who.prefix(2).joined(separator: ", ")) }
+        }
+        if let a = spotted(artist).first { return (title, a) }  // "Gunna Leaks"
+        let base = read(title).base
+        var said: [String: Int] = [:]
+        if let uploads, let u = try? await uploads(base) {
+            for (t, c) in u where plain(t).contains(plain(base)) { for a in Set(spotted("\(t) \(c)")) { said[a, default: 0] += 1 } }
+        }
+        let top = said.max { ($0.value, $1.key) < ($1.value, $0.key) }
+        return (title, (top?.value ?? 0) >= 2 ? top!.key : "")
+    }
+
     static func real(_ title: String, _ artist: String, raw: String, uploads: ((String) async throws -> [(String, String)])? = nil) async -> (title: String, artist: String, sure: Bool) {
         var g = read(title, artist)
-        if g.main.isEmpty || g.base.split(separator: " ").count > 10 { return (g.title, g.artist, false) }
+        if g.main.isEmpty || g.base.split(separator: " ").count > 10 {
+            guard let u = unglue(title, artist) else { return (g.title, g.artist, false) }
+            g = read(u.0, u.1)
+        }
         var found = matches(g, await catalogs("\(g.main.prefix(2).joined(separator: " ")) \(g.base)"))
         if found.isEmpty, g.main.count > 1 { found = matches(g, await catalogs("\(g.main[0]) \(g.base)")) }
+        if found.isEmpty {
+            let (t, a) = await rightful(title, artist, uploads)
+            if (t, a) != (title, artist) {
+                g = read(t, a)
+                if g.main.isEmpty { return (g.title, g.artist, false) }
+                found = matches(g, await catalogs("\(g.main.prefix(2).joined(separator: " ")) \(g.base)"))
+            }
+        }
         if let s = found.first(where: { $0.src == "apple" }) ?? found.first {
             let all = g.main + g.guests
             g.base = s.base

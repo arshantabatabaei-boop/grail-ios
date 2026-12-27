@@ -4,3 +4,6 @@ Payload/
 *.ipa
 .DS_Store
 App/Info.plist
+install/
+.build/
+Package.resolved
