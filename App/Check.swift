@@ -95,6 +95,7 @@ struct CheckSheet: View {
                 } catch { say(ext + " note", false, "\(error)") }
             }
         }
+        say("bass starts off", Bass.shared.amount == 0, "\(Bass.shared.amount)")
         // Full bass on a real song: it must still play, and never go over the top.
         for ext in ["mp3", "m4a"] {
             guard let u = lib.songs.first(where: { $0.file.hasSuffix(ext) }).flatMap({ lib.url($0) }) else { continue }

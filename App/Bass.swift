@@ -5,9 +5,9 @@ import MediaToolbox
 /// amp so it stays fat, while the rest of the song steps back a little. At zero the sound passes through untouched.
 final class Bass: @unchecked Sendable {
     static let shared = Bass()
-    /// 0 to 1. Written by the slider, read by the audio thread.
-    nonisolated(unsafe) var amount: Float = min(1, max(0, UserDefaults.standard.object(forKey: "bass") as? Float ?? 0.5))
-    func keep() { UserDefaults.standard.set(amount, forKey: "bass") }
+    /// 0 to 1. It starts at 0, which is the song as it is. Written by the slider, read by the audio thread.
+    nonisolated(unsafe) var amount: Float = min(1, max(0, UserDefaults.standard.float(forKey: "boost")))
+    func keep() { UserDefaults.standard.set(amount, forKey: "boost") }
 
     static func attach(to item: AVPlayerItem) async {
         guard let t = try? await item.asset.loadTracks(withMediaType: .audio).first, let m = mix(t) else { return }
