@@ -7,7 +7,8 @@ struct Art: Equatable { var whole: Data, square: Data }
 struct EditView: View {
     let song: Song
     @Environment(\.dismiss) private var dismiss
-    @State private var title = "", artist = ""
+    @State private var title = ""
+    @State private var artist = ""
     @State private var bottom = false
     @State private var art: Art?
     @State private var shown: CGImage?

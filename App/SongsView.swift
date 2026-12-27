@@ -26,51 +26,64 @@ struct SongsView: View {
         let list = shown
         NavigationStack {
             List {
-                if !lib.jobs.isEmpty { Section("Adding") { ForEach(lib.jobs) { JobRow(job: $0) } }.listRowBackground(Color.clear) }
-                if !list.isEmpty, query.isEmpty {
-                    HStack(spacing: 12) {
-                        Button { player.play(list[0], in: list) } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }
-                        Button { let s = list.shuffled(); player.play(s[0], in: s) } label: { Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }
-                    }
-                    .font(.headline).buttonStyle(.glass).controlSize(.large).listRowBackground(Color.clear).listRowSeparator(.hidden)
-                }
-                Section {
-                    ForEach(list) { s in
-                        SongRow(song: s, cover: lib.cover(s), on: player.item?.id == s.id, playing: player.playing, play: { player.play(s, in: list) }, edit: { edit = s }, kill: { kill = s })
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("Delete", systemImage: "trash") { kill = s }.tint(.red)
-                                Button("Edit", systemImage: "pencil") { edit = s }.tint(.indigo)
-                            }
-                            .listRowBackground(Color.clear)
-                    }
-                } footer: { if !list.isEmpty { Text("\(list.count) \(list.count == 1 ? "song" : "songs")").frame(maxWidth: .infinity).listRowSeparator(.hidden) } }
+                adding
+                buttons(list)
+                songs(list)
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
             .background { Backdrop(url: player.item?.preview == true ? nil : player.item?.cover, dim: 0.55) }
-            .overlay {
-                if lib.songs.isEmpty, lib.jobs.isEmpty {
-                    if lib.reading { ProgressView("Reading your songs") } else {
-                        ContentUnavailableView { Label("No Songs", systemImage: "music.note") } description: { Text("Songs you add show up here and in Spotify's local files.") } actions: { Button("Find on YouTube") { tab = 1 }.buttonStyle(.glassProminent) }
-                    }
-                } else if list.isEmpty, !query.isEmpty { ContentUnavailableView.search(text: query) }
-            }
+            .overlay { empty(list) }
             .navigationTitle("Songs")
             .searchable(text: $query, prompt: "Your songs")
             .refreshable { await lib.scan() }
-            .toolbar {
-                Menu("More", systemImage: "ellipsis") {
-                    Picker("Sort By", selection: $sort) { Text("Title").tag("title"); Text("Artist").tag("artist"); Text("Recently Added").tag("added") }
-                    Divider()
-                    Button("Clean Up Names", systemImage: "sparkles") { clean = true }.disabled(lib.songs.isEmpty)
-                    Button("Change Folder", systemImage: "folder") { pick = true }
-                }
-            }
+            .toolbar { menu }
             .sheet(item: $edit) { EditView(song: $0) }
             .sheet(isPresented: $clean) { CleanView() }
             .folderPicker($pick)
             .confirmationDialog("Delete Song?", isPresented: Binding(get: { kill != nil }, set: { if !$0 { kill = nil } }), titleVisibility: .visible, presenting: kill) { s in
                 Button("Delete “\(s.name)”", role: .destructive) { Task { await lib.delete(s) } }
             } message: { _ in Text("It disappears from Spotify too. The original stays in the Files app, under Grail.") }
+        }
+    }
+
+    @ViewBuilder private var adding: some View {
+        if !lib.jobs.isEmpty { Section("Adding") { ForEach(lib.jobs) { j in JobRow(job: j) } }.listRowBackground(Color.clear) }
+    }
+    @ViewBuilder private func buttons(_ list: [Song]) -> some View {
+        if !list.isEmpty, query.isEmpty {
+            HStack(spacing: 12) {
+                Button { player.play(list[0], in: list) } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }
+                Button { let s = list.shuffled(); player.play(s[0], in: s) } label: { Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }
+            }
+            .font(.headline).buttonStyle(.glass).controlSize(.large).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+    }
+    private func songs(_ list: [Song]) -> some View {
+        Section { ForEach(list) { s in row(s, list) } } footer: {
+            if !list.isEmpty { Text(list.count == 1 ? "1 song" : "\(list.count) songs").frame(maxWidth: .infinity).listRowSeparator(.hidden) }
+        }
+    }
+    private func row(_ s: Song, _ list: [Song]) -> some View {
+        SongRow(song: s, cover: lib.cover(s), on: player.item?.id == s.id, playing: player.playing, play: { player.play(s, in: list) }, edit: { edit = s }, kill: { kill = s })
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Delete", systemImage: "trash") { kill = s }.tint(.red)
+                Button("Edit", systemImage: "pencil") { edit = s }.tint(.indigo)
+            }
+            .listRowBackground(Color.clear)
+    }
+    @ViewBuilder private func empty(_ list: [Song]) -> some View {
+        if lib.songs.isEmpty, lib.jobs.isEmpty {
+            if lib.reading { ProgressView("Reading your songs") } else {
+                ContentUnavailableView { Label("No Songs", systemImage: "music.note") } description: { Text("Songs you add show up here and in Spotify's local files.") } actions: { Button("Find on YouTube") { tab = 1 }.buttonStyle(.glassProminent) }
+            }
+        } else if list.isEmpty, !query.isEmpty { ContentUnavailableView.search(text: query) }
+    }
+    private var menu: some View {
+        Menu("More", systemImage: "ellipsis") {
+            Picker("Sort By", selection: $sort) { Text("Title").tag("title"); Text("Artist").tag("artist"); Text("Recently Added").tag("added") }
+            Divider()
+            Button("Clean Up Names", systemImage: "sparkles") { clean = true }.disabled(lib.songs.isEmpty)
+            Button("Change Folder", systemImage: "folder") { pick = true }
         }
     }
 }
