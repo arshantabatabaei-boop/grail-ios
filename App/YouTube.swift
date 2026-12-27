@@ -1,7 +1,7 @@
 import Foundation
 import YouTubeKit
 
-struct Video: Identifiable, Hashable { let id: String, title: String, channel: String, length: String; var thumb: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! } }
+struct Video: Identifiable, Hashable, Codable { let id: String, title: String, channel: String, length: String; var thumb: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! } }
 struct Playlist: Identifiable, Hashable { let id: String, title: String, by: String, count: String, thumb: URL? }
 
 enum Tube {

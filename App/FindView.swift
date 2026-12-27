@@ -7,11 +7,16 @@ struct FindView: View {
     @State private var lists: [Playlist] = []
     @State private var busy = false
     @State private var error: String?
+    @State private var you = ForYou.shared
     private struct Ask: Equatable { let q: String, scope: Int }
     var body: some View {
         NavigationStack {
             List {
-                if scope == 0 { ForEach(videos) { VideoRow(video: $0) }.listRowBackground(Color.clear) }
+                if query.isEmpty {
+                    if !you.videos.isEmpty {
+                        Section { ForEach(you.videos) { VideoRow(video: $0) }.listRowBackground(Color.clear) } header: { Text("For You").font(.title3.bold()).foregroundStyle(.white).textCase(nil) }
+                    }
+                } else if scope == 0 { ForEach(videos) { VideoRow(video: $0) }.listRowBackground(Color.clear) }
                 else {
                     ForEach(lists) { p in
                         NavigationLink(value: p) {
@@ -28,8 +33,10 @@ struct FindView: View {
             .overlay {
                 if busy, scope == 0 ? videos.isEmpty : lists.isEmpty { ProgressView() }
                 else if let error { ContentUnavailableView { Label("Can't Search", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: { Button("Try Again") { Task { await search() } }; if Net.down != nil { SettingsButton() } } }
+                else if query.isEmpty, !you.videos.isEmpty { EmptyView() }
+                else if query.isEmpty, you.busy { ProgressView() }
                 else if query.isEmpty {
-                    ContentUnavailableView { Label("Find a Song", systemImage: "magnifyingglass") } description: { Text("Search YouTube, or paste a link to a song or playlist.") }
+                    ContentUnavailableView { Label("Find a Song", systemImage: "magnifyingglass") } description: { Text(you.error ?? "Search YouTube, or paste a link to a song or playlist.") }
                         actions: { PasteButton(payloadType: String.self) { s in if let t = s.first { Task { @MainActor in query = t } } } }
                 } else if !busy, scope == 0 ? videos.isEmpty : lists.isEmpty { ContentUnavailableView.search(text: query) }
             }
@@ -39,6 +46,8 @@ struct FindView: View {
             .autocorrectionDisabled()
             .navigationDestination(for: Playlist.self) { PlaylistView(list: $0) }
             .task(id: Ask(q: query, scope: scope)) { await search() }
+            .task { await you.load() }
+            .refreshable { if query.isEmpty { await you.load(again: true) } else { await search() } }
             #if DEBUG
             .task { if UserDefaults.standard.string(forKey: "check") == "search" { query = "Drake" } }
             #endif

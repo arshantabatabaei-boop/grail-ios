@@ -1,12 +1,12 @@
 import AVFoundation
 import MediaToolbox
 
-/// Heavy bass while a song plays. The deep end is lifted by up to 24 dB and held by its own limiter, so it hits hard
-/// without crackling or pushing the voice down. At zero the sound passes through untouched.
+/// Heavy bass while a song plays. The deep end is lifted by up to 36 dB, held by its own limiter and driven like an
+/// amp so it stays fat, while the rest of the song steps back a little. At zero the sound passes through untouched.
 final class Bass: @unchecked Sendable {
     static let shared = Bass()
     /// 0 to 1. Written by the slider, read by the audio thread.
-    nonisolated(unsafe) var amount: Float = min(1, max(0, UserDefaults.standard.float(forKey: "bass")))
+    nonisolated(unsafe) var amount: Float = min(1, max(0, UserDefaults.standard.object(forKey: "bass") as? Float ?? 0.5))
     func keep() { UserDefaults.standard.set(amount, forKey: "bass") }
 
     static func attach(to item: AVPlayerItem) async {
@@ -56,17 +56,17 @@ final class Bass: @unchecked Sendable {
             return y
         }
     }
-    private struct Memory { var a: (Float, Float) = (0, 0), b: (Float, Float) = (0, 0), c: (Float, Float) = (0, 0) }
+    private struct Memory { var a: (Float, Float) = (0, 0), b: (Float, Float) = (0, 0), c: (Float, Float) = (0, 0), d: (Float, Float) = (0, 0) }
 
     final class Engine {
         private var sr = 44100.0, ok = false, now: Float = 0, lowHeld: Float = 0, allHeld: Float = 0
-        private var split = Biquad.low(170, 44100)
+        private var split = Biquad.low(260, 44100)
         private var mem = [Memory](repeating: Memory(), count: 8)
         func prepare(_ f: AudioStreamBasicDescription) {
             sr = f.mSampleRate
             ok = f.mFormatID == kAudioFormatLinearPCM && f.mFormatFlags & kAudioFormatFlagIsFloat != 0 && f.mBitsPerChannel == 32
             for i in mem.indices { mem[i] = Memory() }
-            split = Biquad.low(170, sr)
+            split = Biquad.low(260, sr)
             lowHeld = 0; allHeld = 0; now = Bass.shared.amount
         }
         func run(_ list: UnsafeMutablePointer<AudioBufferList>, _ frames: CMItemCount) {
@@ -83,21 +83,22 @@ final class Bass: @unchecked Sendable {
                 let end = min(i + 64, frames)
                 now += (want - now) * 0.06
                 if abs(want - now) < 0.0005 { now = want }
-                let d = Double(now), shelf = Biquad.shelf(110, d * 17, sr), bell = Biquad.bell(52, d * 7, 0.8, sr), pre = Float(pow(10, -d * 1.5 / 20)), mixIn = min(1, now * 12)
+                // Half way is already heavy. The punch around 150 Hz is what small speakers can play.
+                let d = 1 - pow(1 - Double(now), 1.7), punch = Biquad.bell(150, d * 11, 0.8, sr), shelf = Biquad.shelf(120, d * 26, sr), bell = Biquad.bell(55, d * 10, 0.7, sr), rest = Float(pow(10, -d * d * 10 / 20)), k = Float(0.3 + d * 2.4), fat = 0.93 / tanh(k), mixIn = min(1, now * 12)
                 while i < end {
                     withUnsafeMutableBytes(of: &full) { a in withUnsafeMutableBytes(of: &deep) { b in
                         let Y = a.bindMemory(to: Float.self), L = b.bindMemory(to: Float.self)
                         var top: Float = 0, peak: Float = 0
                         for c in ch.indices {
                             let x = (ch[c].0 + i * ch[c].1).pointee
-                            Y[c] = bell.step(shelf.step(x * pre, &mem[c].a), &mem[c].b)
+                            Y[c] = punch.step(bell.step(shelf.step(x, &mem[c].a), &mem[c].b), &mem[c].d)
                             L[c] = split.step(Y[c], &mem[c].c)
                             top = max(top, abs(L[c]))
                         }
                         // Only the deep part is turned down when it gets too big, so the voice stays where it is.
                         lowHeld = max(top, lowHeld * lowBack)
-                        let cut: Float = lowHeld > 0.78 ? 1 - 0.78 / lowHeld : 0
-                        for c in ch.indices { Y[c] -= L[c] * cut; peak = max(peak, abs(Y[c])) }
+                        let g: Float = lowHeld > 1 ? 1 / lowHeld : 1
+                        for c in ch.indices { Y[c] = (Y[c] - L[c]) * rest + tanh(L[c] * g * k) * fat; peak = max(peak, abs(Y[c])) }
                         allHeld = max(peak, allHeld * allBack)
                         let h: Float = allHeld > 0.97 ? 0.97 / allHeld : 1
                         for c in ch.indices { let p = ch[c].0 + i * ch[c].1; p.pointee += (Y[c] * h - p.pointee) * mixIn }

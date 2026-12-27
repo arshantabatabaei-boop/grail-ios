@@ -96,10 +96,13 @@ struct CheckSheet: View {
             }
         }
         // Full bass on a real song: it must still play, and never go over the top.
-        if let u = lib.songs.first.flatMap({ lib.url($0) }), let t = try? await AVURLAsset(url: u).loadTracks(withMediaType: .audio).first {
+        for ext in ["mp3", "m4a"] {
+            guard let u = lib.songs.first(where: { $0.file.hasSuffix(ext) }).flatMap({ lib.url($0) }) else { continue }
+            let a = AVURLAsset(url: u)
+            guard let t = try? await a.loadTracks(withMediaType: .audio).first else { say("bass " + ext, false, "no track"); continue }
             func peak(_ v: Float) -> Float {
                 Bass.shared.amount = v
-                guard let a = t.asset, let r = try? AVAssetReader(asset: a) else { return -1 }
+                guard let r = try? AVAssetReader(asset: a) else { return -1 }
                 let o = AVAssetReaderAudioMixOutput(audioTracks: [t], audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
                 guard let m = Bass.mix(t) else { return -2 }
                 o.audioMix = m; r.add(o); r.startReading()
@@ -114,8 +117,20 @@ struct CheckSheet: View {
             }
             let off = peak(0), full = peak(1)
             Bass.shared.amount = 0
-            say("bass", off > 0.05 && full > off * 1.02 && full < 1, "peak \(off) to \(full)")
+            say("bass " + ext, off > 0.05 && full > off * 1.02 && full < 1, "peak \(off) to \(full)")
         }
+        // The real player with full bass on: it has to keep moving.
+        if let s = lib.songs.first(where: { $0.duration > 15 }) {
+            Bass.shared.amount = 1
+            Player.shared.play(s, in: lib.songs)
+            try? await Task.sleep(for: .seconds(4))
+            let one = Player.shared.time
+            Player.shared.seek(12); try? await Task.sleep(for: .seconds(2))
+            say("plays with bass", one > 1.5 && Player.shared.time > 12.8, "\(one) then \(Player.shared.time)")
+            Player.shared.stop(); Bass.shared.amount = 0
+        }
+        await ForYou.shared.load(again: true)
+        say("for you", ForYou.shared.videos.count > 8, "\(ForYou.shared.videos.count) songs \(ForYou.shared.error ?? "")")
         say("mark", Note.mark("Drake - Søn.mp3") == "04d3714456", Note.mark("Drake - Søn.mp3"))
         let p1 = await Pin.shared.find(["Drake", "Drake aesthetic"]), p2 = await Pin.shared.find([], next: p1.next)
         try? await Task.sleep(for: .seconds(1))
