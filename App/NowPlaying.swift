@@ -109,7 +109,7 @@ struct NowPlaying: View {
                         Spacer(); PlayButton(size: 46).frame(width: 72, height: 72); Spacer()
                         Button { player.skip(1) } label: { Image(systemName: "forward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Next")
                     }.buttonStyle(.plain).padding(.horizontal, 18)
-                    Route().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
+                    HStack(spacing: 14) { BassBar(); Route().frame(width: 44, height: 44).accessibilityLabel("AirPlay") }
                 }.padding(.horizontal, 30)
                 Spacer(minLength: 8)
             }.frame(width: g.size.width)
@@ -117,6 +117,39 @@ struct NowPlaying: View {
         .background { Backdrop(url: player.item?.cover) }
         .overlay(alignment: .topLeading) { Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).padding(.leading, 18) }
         .sheet(item: $edit) { EditView(song: $0) }
+    }
+}
+/// Slides like the volume in Control Center: grab it anywhere, it follows your finger.
+struct BassBar: View {
+    @State private var amount = Double(Bass.shared.amount)
+    @State private var from: Double?
+    @State private var wide: CGFloat = 1
+    var body: some View {
+        let held = from != nil
+        ZStack(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.12))
+            Rectangle().fill(LinearGradient(colors: [Color.grape.opacity(0.55), Color.grape.opacity(0.85)], startPoint: .leading, endPoint: .trailing)).frame(width: wide * amount)
+            HStack {
+                Label("Bass", systemImage: "speaker.wave.3.fill").labelStyle(.titleAndIcon)
+                Spacer()
+                Text(amount < 0.005 ? "Off" : amount > 0.995 ? "Max" : "\(Int((amount * 100).rounded()))%").monospacedDigit().contentTransition(.numericText())
+            }.font(.subheadline.weight(.semibold)).padding(.horizontal, 16).shadow(color: .black.opacity(0.35), radius: 2)
+        }
+        .clipShape(.capsule).frame(height: held ? 52 : 44).frame(height: 52)
+        .scaleEffect(x: held ? 1.02 : 1)
+        .animation(.spring(response: 0.28, dampingFraction: 0.75), value: held)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = max(1, $0) }
+        .contentShape(.rect)
+        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            let start = from ?? amount
+            from = start
+            amount = min(max(start + v.translation.width / wide, 0), 1)
+            Bass.shared.amount = Float(amount)
+        }.onEnded { _ in from = nil; if amount < 0.02 { amount = 0; Bass.shared.amount = 0 }; Bass.shared.keep() })
+        .sensoryFeedback(.selection, trigger: Int(amount * 20))
+        .sensoryFeedback(.impact(weight: .heavy), trigger: amount >= 1) { _, n in n }
+        .accessibilityElement().accessibilityLabel("Bass boost").accessibilityValue("\(Int(amount * 100)) percent")
+        .accessibilityAdjustableAction { amount = min(max(amount + ($0 == .increment ? 0.1 : -0.1), 0), 1); Bass.shared.amount = Float(amount); Bass.shared.keep() }
     }
 }
 struct Scrubber: View {

@@ -1,4 +1,5 @@
 #if DEBUG
+import AVFoundation
 import SwiftUI
 
 /// Simulator checks on made-up songs. Not in the real app.
@@ -93,6 +94,27 @@ struct CheckSheet: View {
                     say(ext + " note", t.note?.was.last == Note.mark(s.file) && t.note?.hand == true, t.note?.text ?? "none")
                 } catch { say(ext + " note", false, "\(error)") }
             }
+        }
+        // Full bass on a real song: it must still play, and never go over the top.
+        if let u = lib.songs.first.flatMap({ lib.url($0) }), let t = try? await AVURLAsset(url: u).loadTracks(withMediaType: .audio).first {
+            func peak(_ v: Float) -> Float {
+                Bass.shared.amount = v
+                guard let a = t.asset, let r = try? AVAssetReader(asset: a) else { return -1 }
+                let o = AVAssetReaderAudioMixOutput(audioTracks: [t], audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+                guard let m = Bass.mix(t) else { return -2 }
+                o.audioMix = m; r.add(o); r.startReading()
+                var top: Float = 0
+                while let s = o.copyNextSampleBuffer(), let k = CMSampleBufferGetDataBuffer(s) {
+                    var x = [Float](repeating: 0, count: CMBlockBufferGetDataLength(k) / 4)
+                    let n = x.count * 4
+                    x.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(k, atOffset: 0, dataLength: n, destination: $0.baseAddress!) }
+                    top = max(top, x.map(abs).max() ?? 0)
+                }
+                return top
+            }
+            let off = peak(0), full = peak(1)
+            Bass.shared.amount = 0
+            say("bass", off > 0.05 && full > off * 1.02 && full < 1, "peak \(off) to \(full)")
         }
         say("mark", Note.mark("Drake - Søn.mp3") == "04d3714456", Note.mark("Drake - Søn.mp3"))
         let p1 = await Pin.shared.find(["Drake", "Drake aesthetic"]), p2 = await Pin.shared.find([], next: p1.next)

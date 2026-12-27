@@ -55,11 +55,13 @@ import SwiftUI
             return .success
         }
     }
+    /// Every song goes through the bass control, so dragging it is heard at once.
+    private func fresh(_ u: URL) -> AVPlayerItem { let i = AVPlayerItem(url: u); Task { await Bass.attach(to: i) }; return i }
     private func start(_ u: URL) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
         seeking = false
-        av.replaceCurrentItem(with: AVPlayerItem(url: u))
+        av.replaceCurrentItem(with: fresh(u))
         av.play()
     }
     func play(_ s: Song, in list: [Song]) {
@@ -109,7 +111,7 @@ import SwiftUI
         guard item?.id == s.id, let u = Library.shared.url(s) else { return }
         let t = min(time, max(0, s.duration - 1)), on = playing
         item = Item(id: s.id, title: s.name, artist: s.artist, cover: Library.shared.cover(s)); duration = s.duration
-        av.replaceCurrentItem(with: AVPlayerItem(url: u)); seek(t)
+        av.replaceCurrentItem(with: fresh(u)); seek(t)
         if on { av.play() }
         tell()
     }
