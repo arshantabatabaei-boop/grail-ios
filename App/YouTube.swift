@@ -1,8 +1,8 @@
 import Foundation
 import YouTubeKit
 
-struct Video: Identifiable, Hashable, Codable { let id: String, title: String, channel: String, length: String; var seconds: Double { length.split(separator: ":").reduce(0) { $0 * 60 + (Double($1) ?? 0) } }; var thumb: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! } }
-struct Playlist: Identifiable, Hashable { let id: String, title: String, by: String, count: String, thumb: URL? }
+struct Video: Identifiable, Hashable, Codable { let id: String; let title: String; let channel: String; let length: String; var seconds: Double { length.split(separator: ":").reduce(0) { $0 * 60 + (Double($1) ?? 0) } }; var thumb: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! } }
+struct Playlist: Identifiable, Hashable { let id: String; let title: String; let by: String; let count: String; let thumb: URL? }
 
 enum Tube {
     nonisolated(unsafe) static var why = ""  // the exact refusal, for the checks

@@ -4,7 +4,7 @@ import SwiftUI
 /// next to the songs, so neither has to touch the songs themselves.
 struct Sound: Codable, Equatable {
     var at = 0
-    var bass: Double? = nil, loud: Double? = nil, speed: Double? = nil, verb: Double? = nil
+    var bass: Double? = nil; var loud: Double? = nil; var speed: Double? = nil; var verb: Double? = nil
     var off: Bool? = nil
     func same(_ o: Sound) -> Bool { func n(_ a: Double?, _ b: Double?) -> Bool { abs((a ?? 0) - (b ?? 0)) < 0.004 }; return n(bass, o.bass) && n(loud, o.loud) && n(speed ?? 0.5, o.speed ?? 0.5) && n(verb, o.verb) }
     var text: String {

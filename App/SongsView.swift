@@ -89,7 +89,7 @@ struct SongsView: View {
 }
 
 struct SongRow: View {
-    let song: Song, cover: URL?, on: Bool, playing: Bool
+    let song: Song; let cover: URL?; let on: Bool; let playing: Bool
     var sound: Sound? = nil
     let play: () -> Void, edit: () -> Void, kill: () -> Void
     var body: some View {

@@ -146,7 +146,7 @@ enum Boost: String {
 }
 /// A round glass button like the ones in Control Center, its name under it. Fills with purple while it is on.
 struct ToolFace: View {
-    let name: String, icon: String, on: Bool
+    let name: String; let icon: String; let on: Bool
     var level: Double? = nil  // how full the icon is drawn, for icons with waves
     var body: some View {
         VStack(spacing: 7) {

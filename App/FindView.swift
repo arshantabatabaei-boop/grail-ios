@@ -8,7 +8,7 @@ struct FindView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var you = ForYou.shared
-    private struct Ask: Equatable { let q: String, scope: Int }
+    private struct Ask: Equatable { let q: String; let scope: Int }
     var body: some View {
         NavigationStack {
             List {

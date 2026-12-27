@@ -3,7 +3,7 @@ import Foundation
 import Vision
 
 /// Where the square cover sits on a bigger picture: x and side as shares of the width, y as a share of the height.
-struct Cut: Equatable, Codable { var x: Double, y: Double, side: Double }
+struct Cut: Equatable, Codable { var x: Double; var y: Double; var side: Double }
 
 /// On the person or on the title, whole, never on half of each. The same rules as square.py on the Mac.
 enum Square {

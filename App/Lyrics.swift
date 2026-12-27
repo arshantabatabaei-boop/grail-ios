@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct Lyrics: Codable, Equatable {
-    struct Line: Codable, Equatable { var at: Double?, text: String }
+    struct Line: Codable, Equatable { var at: Double?; var text: String }
     var lines: [Line] = []
     var timed: Bool { lines.contains { $0.at != nil } }
 
@@ -43,7 +43,7 @@ struct LyricsView: View {
     @State private var error: String?
     @State private var held = Date.distantPast
     @State private var again = 0
-    private struct Ask: Equatable { let id: String?, title: String?, again: Int }
+    private struct Ask: Equatable { let id: String?; let title: String?; let again: Int }
     var body: some View {
         let now = words?.timed == true ? words!.lines.lastIndex { ($0.at ?? .infinity) <= player.time + 0.25 } : nil
         ScrollViewReader { to in

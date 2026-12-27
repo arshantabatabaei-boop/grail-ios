@@ -21,7 +21,7 @@ import WebKit
         await check()
     }
 
-    struct Lane: Hashable { var q: String, scope: String, bm: String }
+    struct Lane: Hashable { var q: String; var scope: String; var bm: String }
     /// Pictures for these words, or the next ones when `next` says where the last search stopped.
     func find(_ qs: [String], next: [Lane] = []) async -> (found: [Found], next: [Lane]) {
         await check()

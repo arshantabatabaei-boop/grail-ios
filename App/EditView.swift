@@ -2,7 +2,7 @@ import AVFoundation
 import PhotosUI
 import SwiftUI
 
-struct Art: Equatable { var whole: Data, square: Data }
+struct Art: Equatable { var whole: Data; var square: Data }
 
 struct EditView: View {
     let song: Song
@@ -109,7 +109,7 @@ struct CoverPicker: View {
     @State private var first: String?
     @State private var back: [(q: String, found: [Found], next: [Pin.Lane], page: Int, dry: Bool)] = []
     @State private var keep = false  // going back: the pictures are already here
-    private struct Ask: Equatable { let on: Bool, q: String }
+    private struct Ask: Equatable { let on: Bool; let q: String }
 
     var body: some View {
         GeometryReader { g in
@@ -190,7 +190,7 @@ struct CoverPicker: View {
 
     // MARK: rows that fill the width without cropping or stretching anything
 
-    private struct Row: Identifiable { let id: String, items: [Found], height: Double, last: Bool }
+    private struct Row: Identifiable { let id: String; let items: [Found]; let height: Double; let last: Bool }
     private func wide(_ f: Found) -> Double { min(2.1, max(0.55, f.r)) }
     private func rows(_ w: Double) -> [Row] {
         guard w > 0 else { return [] }

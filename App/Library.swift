@@ -311,7 +311,7 @@ struct Job: Identifiable {
     }
 }
 
-struct Found: Identifiable, Hashable { let id: String, label: String, full: URL, thumb: URL, group: String; var r = 1.0, like = "" }
+struct Found: Identifiable, Hashable { let id: String; let label: String; let full: URL; let thumb: URL; let group: String; var r = 1.0; var like = "" }
 enum CoverSearch {
     static func find(_ q: String) async -> [Found] {
         func u(_ s: String?) -> URL? { s.flatMap(URL.init) }
