@@ -3,7 +3,9 @@ import AppIntents
 struct SongEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Song"
     static let defaultQuery = SongQuery()
-    let id: String, title: String, artist: String
+    let id: String
+    let title: String
+    let artist: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)", subtitle: "\(artist)") }
     init(_ s: Song) { id = s.id; title = s.name; artist = s.artist }
 }
