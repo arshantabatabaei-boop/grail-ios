@@ -31,6 +31,16 @@ struct Root: View {
             }
         }
         .alert("Something went wrong", isPresented: Binding(get: { lib.alert != nil }, set: { if !$0 { lib.alert = nil } })) { Button("OK") {} } message: { Text(lib.alert ?? "") }
+        .onOpenURL { u in
+            guard u.scheme == "grail", let s = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "u" })?.value else { return }
+            open = false
+            switch Tube.link(s) {
+            case .video(let id): tab = 0; lib.add([Video(id: id, title: "", channel: "", length: "")])
+            case .list: ForYou.shared.asked = s; tab = 1
+            case nil: lib.alert = "That isn't a YouTube link."
+            }
+        }
+        .onChange(of: lib.songs.map(\.title)) { GrailShortcuts.updateAppShortcutParameters() }
         .onChange(of: phase, initial: true) { _, p in if p == .active { Net.begin() } }
         .task(id: phase) { while phase == .active, !Task.isCancelled { await lib.scan(); try? await Task.sleep(for: .seconds(8)) } }  // the Mac may save songs meanwhile
         #if DEBUG

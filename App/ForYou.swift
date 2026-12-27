@@ -6,6 +6,7 @@ import SwiftUI
     static let shared = ForYou()
     private(set) var videos: [Video] = []
     private(set) var busy = false
+    var asked: String?  // a playlist shared from another app
     private(set) var error: String?
     @ObservationIgnored private var at = Date.distantPast
     private static let file = Library.home.appending(path: "foryou.json")

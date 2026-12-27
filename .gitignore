@@ -1,7 +1,7 @@
 build/
 *.xcodeproj
 Payload/
-*.ipa
+
 .DS_Store
 App/Info.plist
 install/

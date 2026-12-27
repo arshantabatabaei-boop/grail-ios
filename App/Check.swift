@@ -27,7 +27,7 @@ struct CheckSheet: View {
         lib.connect(demo)
         for _ in 0..<100 { try? await Task.sleep(for: .milliseconds(200)); if !lib.reading, !lib.songs.isEmpty { break } }
         if mode == "find" { tab.wrappedValue = 1; return }
-        if mode == "play" || mode == "mini" { if let s = lib.songs.first(where: { $0.cover }) { Player.shared.play(s, in: lib.songs) }; if mode == "play" { try? await Task.sleep(for: .seconds(1)); open.wrappedValue = true }; return }
+        if ["play", "mini", "lyrics", "car"].contains(mode) { if let s = lib.songs.first(where: { $0.cover }) { Player.shared.play(s, in: lib.songs) }; if mode != "mini" { try? await Task.sleep(for: .seconds(1)); open.wrappedValue = true }; return }
         if mode == "search" { tab.wrappedValue = 1; return }
         if ["edit", "cover", "adjust", "cut", "clean"].contains(mode) { show.what = mode; show.song = lib.songs.first { $0.cover }; return }
         guard mode == "test" else { return }
@@ -134,6 +134,44 @@ struct CheckSheet: View {
             say("plays with bass", one > 1.5 && Player.shared.time > 12.8, "\(one) then \(Player.shared.time)")
             Player.shared.stop(); Bass.shared.amount = 0; Bass.shared.loud = 0
         }
+        // Slowed with reverb: time must pass slower, and the sound must stay under the top.
+        if let s = lib.songs.first(where: { $0.duration > 15 }) {
+            Boost.speed.value = 0; Boost.reverb.value = 1
+            Player.shared.play(s, in: lib.songs)
+            try? await Task.sleep(for: .seconds(2))
+            let a = Player.shared.time; try? await Task.sleep(for: .seconds(5))
+            let went = Player.shared.time - a
+            say("slowed", went > 2.8 && went < 4.2, "\(went) of 5 seconds")
+            Boost.speed.value = 0.5; Boost.reverb.value = 0
+            Player.shared.sleep(minutes: 0.05); try? await Task.sleep(for: .seconds(5))
+            say("sleep timer", !Player.shared.playing && Player.shared.sleepAt == nil)
+            Player.shared.stop()
+            let e = PlaySong(); e.song = SongEntity(s); _ = try? await e.perform(); try? await Task.sleep(for: .seconds(2))
+            say("siri plays", Player.shared.item?.id == s.id && Player.shared.playing); Player.shared.stop()
+        }
+        // A sound saved to one song comes back with it, survives a new name, and leaves the others alone.
+        if lib.songs.count > 1 {
+            let a = lib.songs[0], b = lib.songs[1], box = Sounds.shared, file = demo.appending(path: ".grail-sound.json")
+            Player.shared.play(a, in: lib.songs)
+            Boost.bass.value = 0.6; Boost.volume.value = 0.4; Boost.speed.value = 0.25; box.save(a)
+            Player.shared.play(b, in: lib.songs)
+            let plain = Boost.bass.value == 0 && Boost.speed.value == 0.5
+            Player.shared.play(a, in: lib.songs)
+            say("sound comes back", plain && abs(Boost.bass.value - 0.6) < 0.01 && abs(Boost.speed.value - 0.25) < 0.01, "\(box.of(a)?.text ?? "none")")
+            Player.shared.stop()
+            try? await lib.save(a, .init(title: "Renamed Again", artist: "X"))
+            let a2 = lib.songs.first { $0.id == a.id }!
+            say("sound after rename", a2.file != a.file && box.of(a2)?.bass == 0.6)
+            var bk = (try? JSONDecoder().decode(Sounds.Book.self, from: Data(contentsOf: file))) ?? .init()
+            say("sound file", bk.songs[Note.mark(a.file)]?.loud == 0.4)
+            bk.songs[Note.mark(a2.file)] = Sound(at: Int(Date().timeIntervalSince1970) + 5, bass: 0.9, loud: 0, speed: 0.5, verb: 0)
+            try? JSONEncoder().encode(bk).write(to: file); await lib.scan()
+            say("sound from the Mac", box.of(a2)?.bass == 0.9)
+            box.remove(a2)
+            say("sound removed", box.of(a2) == nil && Boost.bass.value == 0)
+        }
+        do { let l = try await Lyrics.find("SOD", "Drake", 202); say("lyrics", l.lines.count > 20, "\(l.lines.count) lines, timed \(l.timed)") } catch { say("lyrics", false, error.localizedDescription) }
+        do { let l = try await Lyrics.find("Passionfruit", "Drake", 298); say("timed lyrics", l.timed && l.lines.count > 20, "\(l.lines.count) lines") } catch { say("timed lyrics", false, error.localizedDescription) }
         await ForYou.shared.load(again: true)
         say("for you", ForYou.shared.videos.count > 8, "\(ForYou.shared.videos.count) songs \(ForYou.shared.error ?? "")")
         say("mark", Note.mark("Drake - Søn.mp3") == "04d3714456", Note.mark("Drake - Søn.mp3"))

@@ -64,7 +64,7 @@ struct SongsView: View {
         }
     }
     private func row(_ s: Song, _ list: [Song]) -> some View {
-        SongRow(song: s, cover: lib.cover(s), on: player.item?.id == s.id, playing: player.playing, play: { player.play(s, in: list) }, edit: { edit = s }, kill: { kill = s })
+        SongRow(song: s, cover: lib.cover(s), on: player.item?.id == s.id, playing: player.playing, sound: Sounds.shared.of(s), play: { player.play(s, in: list) }, edit: { edit = s }, kill: { kill = s })
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Delete", systemImage: "trash") { kill = s }.tint(.red)
                 Button("Edit", systemImage: "pencil") { edit = s }.tint(.indigo)
@@ -90,6 +90,7 @@ struct SongsView: View {
 
 struct SongRow: View {
     let song: Song, cover: URL?, on: Bool, playing: Bool
+    var sound: Sound? = nil
     let play: () -> Void, edit: () -> Void, kill: () -> Void
     var body: some View {
         HStack(spacing: 12) {
@@ -106,7 +107,9 @@ struct SongRow: View {
                 }.contentShape(.rect)
             }
             .buttonStyle(.plain).accessibilityLabel("\(song.name), \(song.artist)").accessibilityAddTraits(on ? .isSelected : [])
+            if let sound { Image(systemName: "slider.horizontal.3").font(.footnote).foregroundStyle(.tint).accessibilityLabel("Saved sound: \(sound.text)") }
             Menu {
+                if let sound { Section("Saved sound: " + (sound.text.isEmpty ? "Normal" : sound.text)) { Button("Remove Saved Sound", systemImage: "slider.horizontal.3") { Sounds.shared.remove(song) } } }
                 Button("Edit", systemImage: "pencil", action: edit)
                 Button("Delete", systemImage: "trash", role: .destructive, action: kill)
             } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 44).contentShape(.rect) }

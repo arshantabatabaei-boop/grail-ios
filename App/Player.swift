@@ -26,7 +26,7 @@ import SwiftUI
     init() {
         av.allowsExternalPlayback = false
         bag.append(av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 5), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated { guard let self, !self.scrubbing, !self.seeking, self.playing else { return }; self.time = t.seconds }
+            MainActor.assumeIsolated { guard let self else { return }; self.doze(); guard !self.scrubbing, !self.seeking, self.playing else { return }; self.time = t.seconds }
         })
         bag.append(av.observe(\.timeControlStatus) { [weak self] p, _ in
             let s = p.timeControlStatus
@@ -35,7 +35,7 @@ import SwiftUI
         let n = NotificationCenter.default
         bag.append(n.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] m in
             let ended = m.object as? AVPlayerItem
-            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.item?.preview == true { self.stop() } else { self.skip(1, wrap: false) } }
+            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.item?.preview == true { self.stop() } else if self.sleepsAtEnd { self.sleepsAtEnd = false; self.av.pause(); self.seek(0) } else { self.skip(1, wrap: false) } }
         })
         bag.append(n.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] m in
             let i = m.userInfo
@@ -56,7 +56,20 @@ import SwiftUI
         }
     }
     /// Every song goes through the bass control, so dragging it is heard at once.
-    private func fresh(_ u: URL) -> AVPlayerItem { let i = AVPlayerItem(url: u); Task { await Bass.attach(to: i) }; return i }
+    private func fresh(_ u: URL) -> AVPlayerItem { let i = AVPlayerItem(url: u); i.audioTimePitchAlgorithm = .varispeed; Task { await Bass.attach(to: i) }; return i }
+    /// 0.7 to 1.3. The voice gets deeper or higher with it, like a record.
+    var speed: Float = 1 { didSet { av.defaultRate = speed; if playing { av.rate = speed; tell() } } }
+    /// When the music fades out by itself.
+    private(set) var sleepAt: Date?
+    private(set) var sleepsAtEnd = false
+    func sleep(minutes: Double?) { sleepAt = minutes.map { Date().addingTimeInterval($0 * 60) }; sleepsAtEnd = false; av.volume = 1 }
+    func sleepAfterSong() { sleep(minutes: nil); sleepsAtEnd = true }
+    private func doze() {
+        guard let left = sleepAt?.timeIntervalSinceNow else { return }
+        if left < -2 { sleep(minutes: nil) }  // it ran out while paused, and someone pressed play again
+        else if left <= 0 { av.pause(); sleep(minutes: nil) }
+        else { av.volume = Float(min(1, left / 15)) }
+    }
     private func start(_ u: URL) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -75,11 +88,12 @@ import SwiftUI
         load?.cancel()
         item = Item(id: s.id, title: s.name, artist: s.artist, cover: l.cover(s))
         time = 0; duration = s.duration
+        Sounds.shared.tune(s.id)
         start(u); tell()
     }
     func preview(_ v: Video) {
         if item?.id == v.id { toggle(); return }
-        load?.cancel(); av.pause()
+        load?.cancel(); av.pause(); Sounds.shared.tune(nil)
         order = []; time = 0; duration = 0; loading = true
         item = Item(id: v.id, title: v.title, artist: "Preview from YouTube", cover: v.thumb, preview: true)
         load = Task {
@@ -93,7 +107,7 @@ import SwiftUI
     }
     func toggle() { playing ? av.pause() : av.play() }
     func pause() { av.pause() }
-    func stop() { load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); item = nil; loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+    func stop() { load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); item = nil; Sounds.shared.tune(nil); loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
     func seek(_ t: Double) { time = t; seeking = true; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in Task { @MainActor in guard done else { return }; self?.seeking = false; self?.tell() } } }
     func back() { if time > 3 { seek(0) } else { skip(-1) } }
     func skip(_ n: Int, wrap: Bool = true) {
@@ -119,7 +133,7 @@ import SwiftUI
     private func tell() {
         guard let item else { return }
         var i: [String: Any] = [MPMediaItemPropertyTitle: item.title, MPMediaItemPropertyArtist: item.artist, MPMediaItemPropertyPlaybackDuration: duration,
-                                MPNowPlayingInfoPropertyElapsedPlaybackTime: av.currentTime().seconds.isFinite ? av.currentTime().seconds : 0, MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0]
+                                MPNowPlayingInfoPropertyElapsedPlaybackTime: av.currentTime().seconds.isFinite ? av.currentTime().seconds : 0, MPNowPlayingInfoPropertyPlaybackRate: playing ? Double(speed) : 0.0]
         if let a = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork], shown == item.cover { i[MPMediaItemPropertyArtwork] = a }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = i
         guard shown != item.cover, let c = item.cover else { return }

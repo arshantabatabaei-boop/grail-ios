@@ -82,16 +82,20 @@ struct NowPlaying: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var player = Player.shared
     @State private var edit: Song?
+    @State private var words = false
+    @State private var car = false
     var body: some View {
         let song = Library.shared.songs.first { $0.id == player.item?.id }
         GeometryReader { g in
             let side = min(g.size.width - 72, g.size.height * 0.42)
             VStack(spacing: 0) {
+                if words { LyricsView().padding(.top, 56).transition(.opacity) } else {
                 Spacer(minLength: side * 0.24)
                 ZStack {
                     Record().frame(width: side * 0.94, height: side * 0.94).offset(y: player.playing ? -side * 0.27 : -side * 0.04)
                         .animation(still ? nil : .spring(response: 0.7, dampingFraction: 0.78), value: player.playing)
                     Cover(url: player.item?.cover, size: side, radius: 14, px: 1200).shadow(color: .black.opacity(0.45), radius: 22, y: 12)
+                }.transition(.opacity)
                 }
                 Spacer(minLength: 24)
                 VStack(spacing: 22) {
@@ -109,48 +113,101 @@ struct NowPlaying: View {
                         Spacer(); PlayButton(size: 46).frame(width: 72, height: 72); Spacer()
                         Button { player.skip(1) } label: { Image(systemName: "forward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Next")
                     }.buttonStyle(.plain).padding(.horizontal, 18)
-                    HStack(spacing: 12) { BoostButton(kind: .bass); BoostButton(kind: .volume); Spacer(minLength: 0); Route().frame(width: 44, height: 44).accessibilityLabel("AirPlay") }
+                    HStack(spacing: 0) {
+                        BoostButton(kind: .bass); Spacer(minLength: 0); BoostButton(kind: .volume); Spacer(minLength: 0); BoostButton(kind: .speed); Spacer(minLength: 0)
+                        Button { withAnimation(.smooth(duration: 0.35)) { words.toggle() } } label: { ToolFace(name: "Lyrics", icon: words ? "quote.bubble.fill" : "quote.bubble", on: words) }.buttonStyle(.plain)
+                        Spacer(minLength: 0); SleepButton(); Spacer(minLength: 0)
+                        VStack(spacing: 0) { Route().frame(width: 44, height: 32); Text("AirPlay").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).fixedSize() }.frame(width: 52, height: 52).accessibilityElement(children: .contain).accessibilityLabel("AirPlay")
+                    }.padding(.horizontal, -10)
                 }.padding(.horizontal, 30)
                 Spacer(minLength: 8)
             }.frame(width: g.size.width)
         }
         .background { Backdrop(url: player.item?.cover) }
         .overlay(alignment: .topLeading) { Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).padding(.leading, 18) }
+        .overlay(alignment: .topTrailing) { if player.item?.preview != true { Button("Car Mode", systemImage: "car.fill") { car = true }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).padding(.trailing, 18) } }
+        .fullScreenCover(isPresented: $car) { CarView() }
+        #if DEBUG
+        .task { let m = UserDefaults.standard.string(forKey: "check"); if m == "lyrics" { words = true }; if m == "car" { try? await Task.sleep(for: .seconds(1)); car = true } }
+        #endif
         .sheet(item: $edit) { EditView(song: $0) }
     }
 }
 enum Boost: String {
-    case bass = "Bass", volume = "Volume"
-    var icon: String { self == .bass ? "hifispeaker.fill" : "speaker.wave.3.fill" }
-    var value: Double {
-        get { Double(self == .bass ? Bass.shared.amount : Bass.shared.loud) }
-        nonmutating set { if self == .bass { Bass.shared.amount = Float(newValue) } else { Bass.shared.loud = Float(newValue) } }
+    case bass = "Bass", volume = "Volume", speed = "Speed", reverb = "Reverb"
+    var icon: String { switch self { case .bass: "hifispeaker.fill"; case .volume: "speaker.wave.3.fill"; case .speed: "gauge.with.dots.needle.50percent"; case .reverb: "dot.radiowaves.left.and.right" } }
+    /// Where the song is as it was made.
+    var rest: Double { self == .speed ? 0.5 : 0 }
+    @MainActor var value: Double {
+        get { switch self { case .bass: Double(Bass.shared.amount); case .volume: Double(Bass.shared.loud); case .reverb: Double(Bass.shared.verb); case .speed: Double((Player.shared.speed - 0.7) / 0.6) } }
+        nonmutating set { switch self { case .bass: Bass.shared.amount = Float(newValue); case .volume: Bass.shared.loud = Float(newValue); case .reverb: Bass.shared.verb = Float(newValue); case .speed: Player.shared.speed = newValue == 0.5 ? 1 : Float(0.7 + newValue * 0.6) } }
+    }
+    func text(_ v: Double) -> String { self == .speed ? (v == 0.5 ? "Normal" : String(format: "%.2f×", 0.7 + v * 0.6)) : v < 0.005 ? "Off" : v > 0.995 ? "Max" : "\(Int((v * 100).rounded()))%" }
+}
+/// An icon with its name under it, purple while it is on.
+struct ToolFace: View {
+    let name: String, icon: String, on: Bool
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 21, weight: .medium)).frame(height: 26)
+            Text(name).font(.caption2.weight(.semibold)).lineLimit(1).fixedSize()
+        }.foregroundStyle(on ? Color.grape : Color.white.opacity(0.85)).frame(width: 52, height: 52).contentShape(.rect)
     }
 }
-/// A button that pops up its slider. It turns purple while the boost is on.
+/// A button that pops up its slider.
 struct BoostButton: View {
     let kind: Boost
     @State private var amount = 0.0
+    @State private var verb = 0.0
+    @State private var sounds = Sounds.shared
     @State private var open = false
     var body: some View {
-        Button { open = true } label: {
-            Label(kind.rawValue, systemImage: kind.icon).font(.subheadline.weight(.semibold)).foregroundStyle(amount > 0 ? Color.grape : .white).padding(.horizontal, 4).frame(height: 30)
+        Button { open = true } label: { ToolFace(name: kind.rawValue, icon: kind.icon, on: amount != kind.rest || verb > 0) }
+        .buttonStyle(.plain)
+        .accessibilityLabel(kind == .speed ? "Speed and reverb" : kind.rawValue + " boost").accessibilityValue(kind.text(amount))
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(spacing: 12) {
+                if kind == .speed {
+                    HStack(spacing: 8) { preset("Slowed", 0.25, 0.55); preset("Normal", 0.5, 0); preset("Sped Up", 0.88, 0) }
+                    BoostBar(kind: .speed, amount: $amount); BoostBar(kind: .reverb, amount: $verb)
+                } else { BoostBar(kind: kind, amount: $amount) }
+                SaveSound(amounts: [amount, verb])
+            }.frame(width: 290).padding(16).presentationCompactAdaptation(.popover)
         }
-        .buttonStyle(.glass).buttonBorderShape(.capsule).fixedSize()
-        .accessibilityLabel(kind.rawValue + " boost").accessibilityValue(amount > 0 ? "\(Int((amount * 100).rounded())) percent" : "Off")
-        .popover(isPresented: $open, arrowEdge: .bottom) { BoostBar(kind: kind, amount: $amount).frame(width: 290).padding(16).presentationCompactAdaptation(.popover) }
+        .onChange(of: sounds.turn) { withAnimation(.snappy) { amount = kind.value; if kind == .speed { verb = Boost.reverb.value } } }
         .onAppear {
-            amount = kind.value
+            amount = kind.value; if kind == .speed { verb = Boost.reverb.value }
             #if DEBUG
             if UserDefaults.standard.string(forKey: "pop") == kind.rawValue { amount = 0.6; Task { try? await Task.sleep(for: .seconds(1)); open = true } }
             #endif
         }
+    }
+    private func preset(_ name: String, _ v: Double, _ r: Double) -> some View {
+        Button { withAnimation(.snappy) { amount = v; verb = r }; Boost.speed.value = v; Boost.reverb.value = r } label: {
+            Text(name).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 38).background(amount == v && verb == r ? Color.grape.opacity(0.7) : .white.opacity(0.12), in: .capsule)
+        }.buttonStyle(.plain).sensoryFeedback(.selection, trigger: amount == v)
+    }
+}
+struct SleepButton: View {
+    @State private var player = Player.shared
+    var body: some View {
+        let on = player.sleepAt != nil || player.sleepsAtEnd
+        Menu {
+            if on { Button("Turn Off", systemImage: "xmark") { player.sleep(minutes: nil) } }
+            ForEach([15, 30, 45, 60], id: \.self) { m in Button("\(m) minutes") { player.sleep(minutes: Double(m)) } }
+            Button("End of this song") { player.sleepAfterSong() }
+        } label: {
+            TimelineView(.periodic(from: .now, by: 20)) { t in
+                ToolFace(name: player.sleepAt.map { "\(max(1, Int(($0.timeIntervalSince(t.date) / 60).rounded(.up)))) min" } ?? "Sleep", icon: on ? "moon.fill" : "moon", on: on)
+            }
+        }.accessibilityLabel("Sleep timer")
     }
 }
 /// Slides like the volume in Control Center: grab it anywhere, it follows your finger. At 0 the song is untouched.
 struct BoostBar: View {
     let kind: Boost
     @Binding var amount: Double
+    var tall: CGFloat = 52
     @State private var from: Double?
     @State private var wide: CGFloat = 1
     var body: some View {
@@ -161,10 +218,10 @@ struct BoostBar: View {
             HStack {
                 Label(kind.rawValue, systemImage: kind.icon).labelStyle(.titleAndIcon)
                 Spacer()
-                Text(amount < 0.005 ? "Off" : amount > 0.995 ? "Max" : "\(Int((amount * 100).rounded()))%").monospacedDigit().contentTransition(.numericText())
+                Text(kind.text(amount)).monospacedDigit().contentTransition(.numericText())
             }.font(.body.weight(.semibold)).padding(.horizontal, 18).shadow(color: .black.opacity(0.35), radius: 2)
         }
-        .clipShape(.capsule).frame(height: held ? 60 : 52).frame(height: 60)
+        .clipShape(.capsule).frame(height: held ? tall + 8 : tall).frame(height: tall + 8)
         .animation(.spring(response: 0.28, dampingFraction: 0.75), value: held)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = max(1, $0) }
         .contentShape(.rect)
@@ -172,7 +229,7 @@ struct BoostBar: View {
             let start = from ?? amount
             from = start
             set(start + v.translation.width / wide)
-        }.onEnded { _ in from = nil; if amount < 0.02 { set(0) }; Bass.shared.keep() })
+        }.onEnded { _ in from = nil; if abs(amount - kind.rest) < 0.025 { set(kind.rest) }; Bass.shared.keep() })
         .onDisappear { Bass.shared.keep() }
         .sensoryFeedback(.selection, trigger: Int(amount * 20))
         .sensoryFeedback(.impact(weight: .heavy), trigger: amount >= 1) { _, n in n }

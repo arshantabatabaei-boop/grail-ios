@@ -46,6 +46,7 @@ struct FindView: View {
             .autocorrectionDisabled()
             .navigationDestination(for: Playlist.self) { PlaylistView(list: $0) }
             .task(id: Ask(q: query, scope: scope)) { await search() }
+            .onChange(of: you.asked, initial: true) { _, a in if let a { query = a; you.asked = nil } }
             .task { await you.load() }
             .refreshable { if query.isEmpty { await you.load(again: true) } else { await search() } }
             #if DEBUG

@@ -81,7 +81,7 @@ struct Job: Identifiable {
     func scan() async {
         guard let folder, !reading, saving == 0 else { return }
         reading = true
-        defer { reading = false }
+        defer { reading = false; Sounds.shared.sync(folder) }
         guard let names = await Task.detached(operation: { try? FileManager.default.contentsOfDirectory(atPath: folder.path) }).value else {
             alert = "Grail can't open Spotify's folder any more. Connect it again in the menu."; return
         }
