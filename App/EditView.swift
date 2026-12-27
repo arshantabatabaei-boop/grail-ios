@@ -18,6 +18,7 @@ struct EditView: View {
     @State private var finding = false
     @State private var error: String?
     @State private var ready = false
+    @State private var page: String?
     private var full: String { (bottom ? Song.last : "") + title.trimmingCharacters(in: .whitespaces) }
     private var changed: Bool { full != song.title || artist != song.artist || art != nil || keep != nil || original }
     var body: some View {
@@ -30,8 +31,8 @@ struct EditView: View {
                             else { Cover(url: Library.shared.cover(song), size: 190, radius: 14, px: 700) }
                         }
                         HStack {
-                            NavigationLink("Change Cover") { CoverPicker(query: "\(artist) \(title)", art: $art) }
-                            NavigationLink("Adjust") { CropView(source: whole(), art: $art) }
+                            Button("Change Cover") { page = "cover" }
+                            Button("Adjust") { page = "adjust" }
                         }.buttonStyle(.glass)
                     }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
                 }
@@ -46,6 +47,9 @@ struct EditView: View {
                 } footer: { Text("Grail keeps the original in the Files app.") }
             }
             .scrollContentBackground(.hidden).background(Color.night.ignoresSafeArea())
+            .navigationDestination(item: $page) { p in
+                if p == "cover" { CoverPicker(query: "\(artist) \(title)", art: $art) } else { CropView(source: whole(), art: $art) }
+            }
             .navigationTitle("Edit Song").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() }.disabled(saving) }
@@ -175,6 +179,8 @@ struct CutView: View {
     @State private var a = 0.0
     @State private var b = 0.0
     @State private var remove = true
+    @State private var b0 = 0.0
+    private var touched: Bool { a != 0 || b != b0 || !remove }
     @State private var av = AVPlayer()
     @State private var at = 0.0
     @State private var on = false
@@ -202,15 +208,15 @@ struct CutView: View {
             }.frame(height: 150)
             HStack { step("Start", $a, 0...max(0, b - 0.5)); Spacer(); step("End", $b, min(song.duration, a + 0.5)...max(song.duration, 0.1)) }
             Button { listen() } label: { Label(on ? "Stop" : "Listen to Result", systemImage: on ? "stop.fill" : "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.glass).controlSize(.large)
-            Text(left < 3 ? "Leave at least 3 seconds." : "The song will be \(clock(left)) long.").foregroundStyle(.secondary)
+            Text(!touched ? "Drag the purple handles to pick a part." : left < 3 ? "Leave at least 3 seconds." : "The song will be \(clock(left)) long.").foregroundStyle(.secondary)
             Spacer()
         }
         .padding(20).background(Color.night.ignoresSafeArea())
         .navigationTitle("Cut Song").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Done", role: .confirm) { keep = left > song.duration - 0.1 ? nil : parts; dismiss() }.disabled(left < 3) }
+        .toolbar { Button("Done", role: .confirm) { keep = left > song.duration - 0.1 ? nil : parts; dismiss() }.disabled(left < 3 || !touched) }
         .task {
             guard peaks.isEmpty, let u = Library.shared.url(song) else { return }
-            if b == 0 { b = min(song.duration, max(1, song.duration * 0.1)) }
+            if b == 0 { b = min(song.duration, max(1, song.duration * 0.1)); b0 = b }
             Player.shared.pause()
             av.replaceCurrentItem(with: AVPlayerItem(url: u))
             watch = av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { t in MainActor.assumeIsolated { tick(t.seconds) } }

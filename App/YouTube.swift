@@ -5,6 +5,7 @@ struct Video: Identifiable, Hashable { let id: String, title: String, channel: S
 struct Playlist: Identifiable, Hashable { let id: String, title: String, by: String, count: String, thumb: URL? }
 
 enum Tube {
+    nonisolated(unsafe) static var why = ""  // the exact refusal, for the checks
     static let context: [String: Any] = ["client": ["clientName": "WEB", "clientVersion": "2.20251201.01.00", "hl": "en", "gl": "US"]]
     static func text(_ j: JSON) -> String { j["simpleText"].string ?? j["content"].string ?? j["runs"].array.compactMap { $0["text"].string }.joined() }
 
@@ -71,7 +72,7 @@ enum Tube {
         do {
             let s = try await YouTube(videoID: id, methods: [.local]).streams
             if let a = s.filterAudioOnly().filter({ $0.fileExtension == .m4a }).highestAudioBitrateStream() { return a.url }
-        } catch is CancellationError { throw CancellationError() } catch { print("sound", error) }
+        } catch is CancellationError { throw CancellationError() } catch { why = "\(error)" }
         throw Friendly("YouTube wouldn't give this song. Try another upload of it.")
     }
 

@@ -60,7 +60,7 @@ struct CheckSheet: View {
         let v = Video(id: "TmhYz3YKIJ8", title: "", channel: "", length: ""), n = lib.songs.count
         lib.add([v])
         for _ in 0..<240 { try? await Task.sleep(for: .milliseconds(500)); if lib.jobs.isEmpty || lib.jobs.contains(where: { $0.error != nil }) { break } }
-        say("youtube", lib.songs.count == n + 1, lib.jobs.first?.error ?? lib.songs.last.map { "\($0.title) | \($0.artist) | \($0.duration) | cover \($0.cover)" } ?? "")
+        say("youtube", lib.songs.count == n + 1, lib.jobs.first?.error.map { $0 + " [" + Tube.why + "]" } ?? lib.songs.last.map { "\($0.title) | \($0.artist) | \($0.duration) | cover \($0.cover)" } ?? "")
         log.append("DONE"); try? log.joined(separator: "\n").write(to: docs.appending(path: "result.txt"), atomically: true, encoding: .utf8)
     }
 }

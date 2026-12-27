@@ -164,6 +164,7 @@ struct CleanView: View {
                 } footer: { if !ideas.isEmpty { Text("Names you typed yourself are left alone.") } }
             }
             .overlay { if !busy, ideas.isEmpty { ContentUnavailableView("Names Look Good", systemImage: "checkmark.circle", description: Text("There is nothing to clean up.")) } }
+            .scrollContentBackground(.hidden).background(Color.night.ignoresSafeArea())
             .navigationTitle("Clean Up Names").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() }.disabled(saving) }
