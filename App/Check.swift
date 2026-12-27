@@ -56,6 +56,50 @@ struct CheckSheet: View {
                 say(ext + " delete", !disk().contains(s.file) && FileManager.default.fileExists(atPath: Library.originals.appending(path: s.kept).path))
             } catch { say(ext, false, "\(error)") }
         }
+        // The Mac saves a song under a new name while this app has it open.
+        if var s = lib.songs.first(where: { $0.duration > 15 }) {
+            do {
+                let id = s.id, old = s
+                func mac(_ title: String, _ from: Song) async throws -> String {
+                    let ext = (from.file as NSString).pathExtension, name = "Mac \(title).\(ext)", tmp = URL.temporaryDirectory.appending(path: "mac.\(ext)")
+                    try await Tagger.write(demo.appending(path: from.file), to: tmp, Tags(title: title, artist: "Mac Artist", note: Note(at: 1, hand: true, was: Library.trail(from))))
+                    try FileManager.default.moveItem(at: tmp, to: demo.appending(path: name))
+                    return name
+                }
+                func settle() async { while lib.reading { try? await Task.sleep(for: .milliseconds(50)) }; await lib.scan() }
+                let n1 = try await mac("One", s)
+                await settle()
+                say("mid save not doubled", lib.songs.filter { $0.id == id }.count == 1 && !lib.songs.contains { $0.file == n1 })
+                try FileManager.default.removeItem(at: demo.appending(path: s.file))
+                await settle()
+                s = lib.songs.first { $0.id == id }!
+                say("mac rename followed", s.title == "One" && s.file == n1 && s.hand && lib.songs.filter { $0.file == n1 }.count == 1, s.file)
+                let seen = s, n2 = try await mac("Two", s)
+                try FileManager.default.removeItem(at: demo.appending(path: s.file))
+                try await lib.save(seen, .init(title: seen.title, artist: "Phone Artist"))
+                s = lib.songs.first { $0.id == id }!
+                let t = await Tagger.read(demo.appending(path: s.file))
+                say("both edits kept", t.title == "Two" && t.artist == "Phone Artist" && !disk().contains(n2) && t.note?.was.contains(Note.mark(n2)) == true && t.note?.hand == true, "\(t.title) | \(t.artist) | \(t.note?.text ?? "no note")")
+                say("one song still", s.was.contains(old.file) && lib.songs.filter { $0.id == id }.count == 1)
+                await settle()
+                say("no doubles", Set(lib.songs.map(\.file)).count == lib.songs.count && lib.songs.count == disk().filter { !$0.hasSuffix("txt") }.count)
+            } catch { say("mac edits", false, "\(error)") }
+        }
+        for ext in ["mp3", "m4a"] {
+            if let s = lib.songs.first(where: { $0.file.hasSuffix(ext) }) {
+                do {
+                    try await lib.save(s, .init(title: "Noté Æøå", artist: "X"))
+                    let now = lib.songs.first { $0.id == s.id }!, t = await Tagger.read(demo.appending(path: now.file))
+                    say(ext + " note", t.note?.was.last == Note.mark(s.file) && t.note?.hand == true, t.note?.text ?? "none")
+                } catch { say(ext + " note", false, "\(error)") }
+            }
+        }
+        say("mark", Note.mark("Drake - Søn.mp3") == "04d3714456", Note.mark("Drake - Søn.mp3"))
+        let pins = await Pin.shared.find(["Drake", "Drake aesthetic"])
+        say("pinterest", pins.count > 10, "\(pins.count) pins")
+        do { _ = try await Net.json("https://nothere.invalid/x", [:]); say("error shown", false) } catch { say("error shown", Net.down != nil, error.localizedDescription) }
+        try? await Task.sleep(for: .seconds(1))
+        say("network log", ((try? String(contentsOf: docs.appending(path: "Network log.txt"), encoding: .utf8)) ?? "").contains("nothere.invalid error"))
         say("no half files", !disk().contains { $0.contains("grailpart") })
         let v = Video(id: "TmhYz3YKIJ8", title: "", channel: "", length: ""), n = lib.songs.count
         lib.add([v])

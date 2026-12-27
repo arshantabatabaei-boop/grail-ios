@@ -40,14 +40,26 @@ enum Net {
     static func begin() { _ = watch }
 
     static func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse?) {
-        do {
-            let (d, a) = try await session.data(for: r)
-            down = nil
-            return (d, a as? HTTPURLResponse)
-        } catch let e as URLError where e.code != .cancelled {
-            let t = explain(e, r.url?.host() ?? "")
-            down = t
-            throw Friendly(t)
+        let host = r.url?.host() ?? ""
+        var go = r, n = 0
+        while true {
+            n += 1
+            // A stalled connection rarely recovers, so give up early and ask again on a new one.
+            go.timeoutInterval = n < 3 ? 8 : 20
+            let t0 = Date(), took = Took()
+            do {
+                let (d, a) = try await session.data(for: go, delegate: took)
+                let http = a as? HTTPURLResponse
+                down = nil
+                Log.add("\(host) \(http?.statusCode ?? 0) \(d.count / 1024)KB \(Log.secs(t0)) try \(n) \(took.how)", bad: (http?.statusCode ?? 200) >= 400 || Date().timeIntervalSince(t0) > 3)
+                return (d, http)
+            } catch let e as URLError where e.code != .cancelled {
+                Log.add("\(host) error \(e.code.rawValue) \(Log.secs(t0)) try \(n) path \(watch.currentPath.status) \(watch.currentPath.unsatisfiedReason) \(took.how)", bad: true)
+                if n < 3, [.timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed, .cannotFindHost, .secureConnectionFailed].contains(e.code) { continue }
+                let t = explain(e, host)
+                down = t
+                throw Friendly(t)
+            }
         }
     }
     static func explain(_ e: URLError, _ host: String) -> String {
@@ -116,6 +128,32 @@ struct Note: Equatable {
             case "was": was = v.split(separator: ",").map(String.init)
             default: break
             }
+        }
+    }
+}
+
+private final class Took: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    var how = ""
+    func urlSession(_ s: URLSession, task: URLSessionTask, didFinishCollecting m: URLSessionTaskMetrics) {
+        guard let t = m.transactionMetrics.last else { return }
+        how = "\(t.networkProtocolName ?? "-") \(t.isReusedConnection ? "reused" : "new")\(t.isCellular ? " mobile" : "")"
+    }
+}
+
+/// The last slow or failed requests, in Files > Grail > Network log.txt. Only site names, never what was searched for.
+enum Log {
+    private static let q = DispatchQueue(label: "log", qos: .utility)
+    nonisolated(unsafe) private static var lines: [String]?
+    private static let file = URL.documentsDirectory.appending(path: "Network log.txt")
+    static func secs(_ t: Date) -> String { String(format: "%.1fs", Date().timeIntervalSince(t)) }
+    static func add(_ s: String, bad: Bool) {
+        guard bad else { return }
+        let line = "\(Date().formatted(.iso8601)) \(s)"
+        q.async {
+            var l = lines ?? ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            l.append(line); l = l.suffix(200)
+            lines = l
+            try? l.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
         }
     }
 }

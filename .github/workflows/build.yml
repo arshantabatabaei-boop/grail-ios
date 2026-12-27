@@ -53,7 +53,7 @@ jobs:
           for m in edit cover adjust cut clean search; do xcrun simctl launch $ID $A -check $m; sleep 10; shot $m; done
           else
           xcrun simctl launch $ID $A -check test; for k in $(seq 1 100); do grep -q DONE "$D/result.txt" 2>/dev/null && break; sleep 2; done
-          cp "$D/result.txt" . ; cat result.txt; shot after
+          cp "$D/result.txt" . ; cat result.txt; cp -R "$D/Demo" demo; shot after
           grep -q DONE result.txt; ! grep FAIL result.txt
           fi
       - if: always() && matrix.part == 'test'
@@ -66,3 +66,4 @@ jobs:
             *.png
             result.txt
             host.txt
+            demo
