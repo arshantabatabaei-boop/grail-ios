@@ -1,9 +1,10 @@
 build/
 *.xcodeproj
 Payload/
-
+*.ipa
 .DS_Store
 App/Info.plist
+Share/Info.plist
 install/
 .build/
 Package.resolved
