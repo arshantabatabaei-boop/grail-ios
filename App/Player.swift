@@ -4,7 +4,13 @@ import SwiftUI
 
 @MainActor @Observable final class Player {
     static let shared = Player()
-    struct Item: Equatable { var id: String, title: String, artist: String, cover: URL?, preview = false }
+    struct Item: Equatable {
+        var id: String
+        var title: String
+        var artist: String
+        var cover: URL?
+        var preview = false
+    }
     private(set) var item: Item?
     private(set) var playing = false
     private(set) var loading = false

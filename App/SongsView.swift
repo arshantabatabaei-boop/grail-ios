@@ -135,7 +135,13 @@ struct JobRow: View {
 
 /// Shows every new name before anything is changed. Names typed by hand are never in the list.
 struct CleanView: View {
-    struct Idea: Identifiable { let song: Song, title: String, artist: String; var on = true; var id: String { song.id } }
+    struct Idea: Identifiable { 
+        let song: Song
+        let title: String
+        let artist: String
+        var on = true
+        var id: String { song.id }
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var ideas: [Idea] = []
     @State private var looked = 0

@@ -1,14 +1,31 @@
 import SwiftUI
 
 struct Song: Identifiable, Codable, Hashable {
-    var id = UUID().uuidString, file: String, size: Int, changed: Double, title = "", artist = "", duration = 0.0
-    var rev = 0, cover = false, was: [String] = [], hand = false, kept = "", added = Date().timeIntervalSince1970
+    var id = UUID().uuidString
+    var file: String
+    var size: Int
+    var changed: Double
+    var title = ""
+    var artist = ""
+    var duration = 0.0
+    var rev = 0
+    var cover = false
+    var was: [String] = []
+    var hand = false
+    var kept = ""
+    var added = Date().timeIntervalSince1970
     static let last = "\u{1160}"  // invisible, no width, sorts after Z in Spotify too
     var name: String { title.hasPrefix(Song.last) ? String(title.dropFirst()) : title }
     var atBottom: Bool { title.hasPrefix(Song.last) }
 }
 
-struct Job: Identifiable { let id: String; var video: Video; var step = "Waiting", progress = 0.0, error: String? }
+struct Job: Identifiable {
+    let id: String
+    var video: Video
+    var step = "Waiting"
+    var progress = 0.0
+    var error: String?
+}
 
 @MainActor @Observable final class Library {
     static let shared = Library()
@@ -120,7 +137,15 @@ struct Job: Identifiable { let id: String; var video: Video; var step = "Waiting
         return n
     }
 
-    struct Change { var title: String, artist: String; var cover: Data?, whole: Data?, keep: [ClosedRange<Double>]?, original = false, hand = true }
+    struct Change { 
+        var title: String
+        var artist: String
+        var cover: Data?
+        var whole: Data?
+        var keep: [ClosedRange<Double>]?
+        var original = false
+        var hand = true
+    }
     func save(_ s: Song, _ c: Change) async throws {
         guard let folder, let src = url(s) else { throw Friendly("Connect Spotify's folder first.") }
         guard let st = Library.stamp(src), st.0 == s.size else { await scan(); throw Friendly("This song changed in the meantime. Try again.") }

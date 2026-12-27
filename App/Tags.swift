@@ -1,7 +1,12 @@
 import AVFoundation
 import Foundation
 
-struct Tags { var title = "", artist = "", cover: Data?; var duration = 0.0 }
+struct Tags {
+    var title = ""
+    var artist = ""
+    var cover: Data?
+    var duration = 0.0
+}
 
 enum Tagger {
     static func read(_ url: URL) async -> Tags {
