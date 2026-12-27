@@ -18,6 +18,8 @@ import SwiftUI
     var time = 0.0
     var scrubbing = false
     @ObservationIgnored private var seeking = false
+    @ObservationIgnored private var fetching = false  // YouTube is still answering, so there is nothing to play yet
+    @ObservationIgnored private var broke: Any?
     @ObservationIgnored private let av = AVPlayer()
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var load: Task<Void, Never>?
@@ -30,7 +32,7 @@ import SwiftUI
         })
         bag.append(av.observe(\.timeControlStatus) { [weak self] p, _ in
             let s = p.timeControlStatus
-            Task { @MainActor in guard let self else { return }; self.playing = s != .paused; self.loading = s == .waitingToPlayAtSpecifiedRate; self.tell() }
+            Task { @MainActor in guard let self else { return }; self.playing = s != .paused; self.loading = self.fetching || s == .waitingToPlayAtSpecifiedRate; self.tell() }
         })
         let n = NotificationCenter.default
         bag.append(n.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] m in
@@ -85,7 +87,7 @@ import SwiftUI
     private func go(_ s: Song) {
         let l = Library.shared
         guard let u = l.url(s) else { return }
-        load?.cancel()
+        load?.cancel(); fetching = false; broke = nil
         item = Item(id: s.id, title: s.name, artist: s.artist, cover: l.cover(s))
         time = 0; duration = s.duration
         Sounds.shared.tune(s.id)
@@ -93,21 +95,40 @@ import SwiftUI
     }
     func preview(_ v: Video) {
         if item?.id == v.id { toggle(); return }
-        load?.cancel(); av.pause(); Sounds.shared.tune(nil)
+        // The old song has to leave the player, or pressing play while this one loads would bring it back.
+        load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); Sounds.shared.tune(nil); fetching = true
         order = []; time = 0; duration = 0; loading = true
         item = Item(id: v.id, title: v.title, artist: "Preview from YouTube", cover: v.thumb, preview: true)
         load = Task {
             do {
-                let u = try await Tube.sound(v.id)
+                let u = try await source(v.id)
                 if Task.isCancelled { return }
+                fetching = false
                 start(u)
+                watch(v)
                 if let d = try? await av.currentItem?.asset.load(.duration).seconds, d.isFinite, !Task.isCancelled { duration = d; tell() }
-            } catch { if !Task.isCancelled { Library.shared.alert = error.localizedDescription; stop() } }
+            } catch { if !Task.isCancelled { fail(v, error) } }
         }
     }
-    func toggle() { playing ? av.pause() : av.play() }
+    /// Where a preview's sound comes from. The checks put a file here instead of YouTube.
+    @ObservationIgnored var source: (String) async throws -> URL = Tube.sound
+    private func fail(_ v: Video, _ e: Error?) {
+        guard item?.id == v.id else { return }
+        Log.add("preview \(v.id) \(e.map { "\($0)" } ?? "no reason")", bad: true)
+        Library.shared.alert = "The preview of “\(v.title)” didn't play. " + (e?.localizedDescription ?? "Try another upload of it.")
+        stop()
+    }
+    /// The address can be fine and the sound still refused, which AVPlayer keeps to itself.
+    private func watch(_ v: Video) {
+        broke = av.currentItem?.observe(\.status) { [weak self] i, _ in
+            guard i.status == .failed else { return }
+            let e = i.error
+            Task { @MainActor in self?.fail(v, e) }
+        }
+    }
+    func toggle() { if fetching { return }; playing ? av.pause() : av.play() }
     func pause() { av.pause() }
-    func stop() { load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); item = nil; Sounds.shared.tune(nil); loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+    func stop() { load?.cancel(); fetching = false; broke = nil; av.pause(); av.replaceCurrentItem(with: nil); item = nil; Sounds.shared.tune(nil); loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
     func seek(_ t: Double) { time = t; seeking = true; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in Task { @MainActor in guard done else { return }; self?.seeking = false; self?.tell() } } }
     func back() { if time > 3 { seek(0) } else { skip(-1) } }
     func skip(_ n: Int, wrap: Bool = true) {

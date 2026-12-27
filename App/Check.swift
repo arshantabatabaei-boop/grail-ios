@@ -134,6 +134,23 @@ struct CheckSheet: View {
             say("plays with bass", one > 1.5 && Player.shared.time > 12.8, "\(one) then \(Player.shared.time)")
             Player.shared.stop(); Bass.shared.amount = 0; Bass.shared.loud = 0
         }
+        // A YouTube preview while a song plays: the song must never come back, not even when play is pressed too early.
+        if lib.songs.count > 1, let from = lib.url(lib.songs[1]) {
+            let p = Player.shared, old = lib.songs[0], v = Video(id: "previewtest", title: "Preview", channel: "", length: "")
+            let real = p.source
+            p.source = { _ in try await Task.sleep(for: .seconds(3)); return from }
+            p.play(old, in: lib.songs); try? await Task.sleep(for: .seconds(2))
+            p.preview(v); try? await Task.sleep(for: .seconds(1))
+            let spins = p.loading
+            p.preview(v); p.toggle(); try? await Task.sleep(for: .seconds(1))
+            let quiet = !p.playing && p.time == 0
+            try? await Task.sleep(for: .seconds(4))
+            say("preview", spins && quiet && p.playing && p.item?.id == v.id && p.time > 0.8, "spinner \(spins), old song quiet \(quiet), then at \(p.time)")
+            p.source = { _ in URL(string: "https://nothere.invalid/a.m4a")! }
+            p.preview(Video(id: "brokentest1", title: "Broken", channel: "", length: "")); for _ in 0..<40 where lib.alert == nil { try? await Task.sleep(for: .milliseconds(500)) }
+            say("preview error shown", lib.alert != nil && p.item == nil, lib.alert ?? "nothing"); lib.alert = nil
+            p.source = real; p.stop()
+        }
         // Slowed with reverb: time must pass slower, and the sound must stay under the top.
         if let s = lib.songs.first(where: { $0.duration > 15 }) {
             Boost.speed.value = 0; Boost.reverb.value = 1
