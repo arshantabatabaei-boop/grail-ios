@@ -4,6 +4,9 @@ import SwiftUI
 struct MiniPlayer: View {
     @Binding var open: Bool
     @State private var player = Player.shared
+    @State private var from: Double?
+    @State private var wide: CGFloat = 1
+    private var part: Double { player.duration > 0 ? min(1, max(0, player.time / player.duration)) : 0 }
     var body: some View {
         HStack(spacing: 12) {
             Button { open = true } label: {
@@ -11,7 +14,7 @@ struct MiniPlayer: View {
                     Cover(url: player.item?.cover, size: 32, radius: 6)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(player.item?.title ?? "").font(.subheadline.weight(.medium))
-                        Text(player.item?.artist ?? "").font(.caption).foregroundStyle(.secondary)
+                        Text(from == nil ? player.item?.artist ?? "" : "\(clock(player.time)) of \(clock(player.duration))").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }.lineLimit(1)
                     Spacer(minLength: 0)
                 }.contentShape(.rect)
@@ -21,6 +24,24 @@ struct MiniPlayer: View {
             else { Button("Next", systemImage: "forward.fill") { player.skip(1) }.labelStyle(.iconOnly) }
         }
         .buttonStyle(.plain).padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
+            Capsule().fill(.white.opacity(0.18)).frame(height: from == nil ? 3 : 6)
+                .overlay(alignment: .leading) { GeometryReader { g in Capsule().fill(.tint).frame(width: g.size.width * part) } }
+                .animation(.snappy(duration: 0.2), value: from == nil)
+                .padding(.horizontal, 22).padding(.bottom, 3)
+                .accessibilityElement().accessibilityLabel("Position").accessibilityValue(clock(player.time))
+                .accessibilityAdjustableAction { player.seek(min(max(player.time + ($0 == .increment ? 10 : -10), 0), player.duration)) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = max(1, $0 - 44) }
+        // Sliding anywhere on the bar moves the line, because the line itself is too thin to hit.
+        .highPriorityGesture(DragGesture(minimumDistance: 8).onChanged { v in
+            guard player.duration > 0, from != nil || abs(v.translation.width) > abs(v.translation.height) else { return }
+            let start = from ?? player.time
+            from = start; player.scrubbing = true
+            player.time = min(max(start + v.translation.width / wide * player.duration, 0), player.duration)
+        }.onEnded { _ in if from != nil { player.seek(player.time) }; from = nil; player.scrubbing = false })
+        .sensoryFeedback(.selection, trigger: from == nil)
     }
 }
 struct PlayButton: View {

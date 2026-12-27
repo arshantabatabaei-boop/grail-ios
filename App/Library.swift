@@ -311,7 +311,7 @@ struct Job: Identifiable {
     }
 }
 
-struct Found: Identifiable, Hashable { let id: String, label: String, full: URL, thumb: URL, group: String }
+struct Found: Identifiable, Hashable { let id: String, label: String, full: URL, thumb: URL, group: String; var r = 1.0, like = "" }
 enum CoverSearch {
     static func find(_ q: String) async -> [Found] {
         func u(_ s: String?) -> URL? { s.flatMap(URL.init) }
@@ -331,7 +331,7 @@ enum CoverSearch {
             guard let f = u(x["album"]["cover_xl"].string), let t = u(x["album"]["cover_medium"].string) else { return nil }
             return Found(id: f.absoluteString, label: "\(x["title"].string ?? ""), \(x["artist"]["name"].string ?? "")", full: f, thumb: t, group: "Covers")
         })
-        lanes.append((await e ?? []).compactMap { v in Found(id: v.id, label: v.title, full: URL(string: "https://i.ytimg.com/vi/\(v.id)/maxresdefault.jpg")!, thumb: v.thumb, group: "Videos") })
+        lanes.append((await e ?? []).compactMap { v in Found(id: v.id, label: v.title, full: URL(string: "https://i.ytimg.com/vi/\(v.id)/maxresdefault.jpg")!, thumb: v.thumb, group: "Videos", r: 16.0 / 9) })
         lanes.append(((await d)?["data"].array ?? []).compactMap { x in
             guard let f = u(x["picture_xl"].string), let t = u(x["picture_medium"].string), !f.path.contains("/artist//") else { return nil }
             return Found(id: f.absoluteString, label: x["name"].string ?? "", full: f, thumb: t, group: "Artists")

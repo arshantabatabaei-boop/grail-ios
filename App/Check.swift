@@ -9,7 +9,7 @@ struct CheckSheet: View {
     @State private var keep: [ClosedRange<Double>]?
     var body: some View {
         switch Check.show.what {
-        case "cover": NavigationStack { CoverPicker(query: "Drake", art: $art) }
+        case "cover": NavigationStack { CoverPicker(query: "Drake", title: "Night Drive", artist: "Drake", now: Library.shared.cover(song), art: $art) }
         case "adjust": NavigationStack { CropView(source: try? Data(contentsOf: URL.documentsDirectory.appending(path: "wide.jpg")), art: $art) }
         case "cut": NavigationStack { CutView(song: song, keep: $keep) }
         case "clean": CleanView()
@@ -62,7 +62,7 @@ struct CheckSheet: View {
                 let id = s.id, old = s
                 func mac(_ title: String, _ from: Song) async throws -> String {
                     let ext = (from.file as NSString).pathExtension, name = "Mac \(title).\(ext)", tmp = URL.temporaryDirectory.appending(path: "mac.\(ext)")
-                    try await Tagger.write(demo.appending(path: from.file), to: tmp, Tags(title: title, artist: "Mac Artist", note: Note(at: 1, hand: true, was: Library.trail(from))))
+                    try await Tagger.write(demo.appending(path: from.file), to: tmp, Tags(title: title, artist: "Mac Artist", cover: await Tagger.read(demo.appending(path: from.file)).cover, note: Note(at: 1, hand: true, was: Library.trail(from))))
                     try FileManager.default.moveItem(at: tmp, to: demo.appending(path: name))
                     return name
                 }
@@ -79,7 +79,7 @@ struct CheckSheet: View {
                 try await lib.save(seen, .init(title: seen.title, artist: "Phone Artist"))
                 s = lib.songs.first { $0.id == id }!
                 let t = await Tagger.read(demo.appending(path: s.file))
-                say("both edits kept", t.title == "Two" && t.artist == "Phone Artist" && !disk().contains(n2) && t.note?.was.contains(Note.mark(n2)) == true && t.note?.hand == true, "\(t.title) | \(t.artist) | \(t.note?.text ?? "no note")")
+                say("both edits kept", t.title == "Two" && t.artist == "Phone Artist" && !disk().contains(n2) && t.note?.was.contains(Note.mark(n2)) == true && t.note?.hand == true && (t.cover?.count ?? 0) > 1000 && s.cover, "\(t.title) | \(t.artist) | \(t.note?.text ?? "no note")")
                 say("one song still", s.was.contains(old.file) && lib.songs.filter { $0.id == id }.count == 1)
                 await settle()
                 say("no doubles", Set(lib.songs.map(\.file)).count == lib.songs.count && lib.songs.count == disk().filter { !$0.hasSuffix("txt") }.count)
@@ -95,8 +95,9 @@ struct CheckSheet: View {
             }
         }
         say("mark", Note.mark("Drake - Søn.mp3") == "04d3714456", Note.mark("Drake - Søn.mp3"))
-        let pins = await Pin.shared.find(["Drake", "Drake aesthetic"])
-        say("pinterest", pins.count > 10, "\(pins.count) pins")
+        let p1 = await Pin.shared.find(["Drake", "Drake aesthetic"]), p2 = await Pin.shared.find([], next: p1.next)
+        try? await Task.sleep(for: .seconds(1))
+        say("pinterest", p1.found.count > 10 && p2.found.count > 10, "\(p1.found.count) then \(p2.found.count) pins " + ((try? String(contentsOf: docs.appending(path: "Network log.txt"), encoding: .utf8)) ?? "").split(separator: "\n").filter { $0.contains("pinterest") }.joined(separator: " / "))
         do { _ = try await Net.json("https://nothere.invalid/x", [:]); say("error shown", false) } catch { say("error shown", Net.down != nil, error.localizedDescription) }
         try? await Task.sleep(for: .seconds(1))
         say("network log", ((try? String(contentsOf: docs.appending(path: "Network log.txt"), encoding: .utf8)) ?? "").contains("nothere.invalid error"))

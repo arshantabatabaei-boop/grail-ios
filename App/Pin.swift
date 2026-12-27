@@ -21,24 +21,34 @@ import WebKit
         await check()
     }
 
-    func find(_ qs: [String]) async -> [Found] {
+    struct Lane: Hashable { var q: String, scope: String, bm: String }
+    /// Pictures for these words, or the next ones when `next` says where the last search stopped.
+    func find(_ qs: [String], next: [Lane] = []) async -> (found: [Found], next: [Lane]) {
         await check()
         await open()
-        guard ready, let quiet else { return [] }
+        guard ready, let quiet else { return ([], next) }
         let js = """
-        const one=async(q,scope)=>{try{const d={options:{query:q,scope,page_size:25},context:{}};
-          const r=await fetch('/resource/BaseSearchResource/get/?source_url='+encodeURIComponent('/search/'+scope+'/?q='+q)+'&data='+encodeURIComponent(JSON.stringify(d)),{headers:{'X-Requested-With':'XMLHttpRequest','X-Pinterest-PWS-Handler':'www/search/[scope].js'},signal:AbortSignal.timeout(9000)});
-          if(!r.ok)return[];return((await r.json()).resource_response?.data?.results||[]).filter(p=>p.type=='pin'&&p.images?.orig?.width>=400).map(p=>({full:p.images.orig.url,thumb:(p.images['474x']||p.images['236x']||p.images.orig).url,label:String(p.grid_title||p.title||'').slice(0,120),mine:scope=='my_pins'}))}catch(e){return[]}};
-        const all=await Promise.all([...(on?qs.map(q=>one(q,'my_pins')):[]),...qs.map(q=>one(q,'pins'))]);const seen=new Set,out=[],mine=all.filter(l=>l[0]?.mine),rest=all.filter(l=>!l[0]?.mine);
-        for(const lanes of[mine,rest])for(let i=0;i<30;i++)for(const l of lanes)if(l[i]&&!seen.has(l[i].full)&&l[i].full.startsWith('https://i.pinimg.com/')&&l[i].thumb.startsWith('https://i.pinimg.com/')){seen.add(l[i].full);out.push(l[i])}
-        return JSON.stringify(out.slice(0,60))
+        const why=[];const one=async l=>{const scope=l.scope=='my_pins'?'my_pins':'pins';try{const o={query:l.q,scope,page_size:25};if(l.bm)o.bookmarks=[l.bm];
+          const r=await fetch('/resource/BaseSearchResource/get/?source_url='+encodeURIComponent('/search/'+scope+'/?q='+l.q)+'&data='+encodeURIComponent(JSON.stringify({options:o,context:{}})),{headers:{'X-Requested-With':'XMLHttpRequest','X-Pinterest-PWS-Handler':'www/search/[scope].js'},signal:AbortSignal.timeout(9000)});
+          if(!r.ok){why.push(scope+' '+r.status);return{l,pins:[]}}const a=(await r.json()).resource_response||{},bm=typeof a.bookmark=='string'&&a.bookmark!='-end-'?a.bookmark:'';
+          return{l:{q:l.q,scope,bm},pins:(a.data?.results||[]).filter(p=>p.type=='pin'&&p.images?.orig?.width>=400).map(p=>({full:p.images.orig.url,thumb:(p.images['474x']||p.images['236x']||p.images.orig).url,r:p.images.orig.width/p.images.orig.height,like:String(p.auto_alt_text||p.seo_alt_text||p.grid_title||p.title||'').slice(0,110),label:String(p.grid_title||p.title||'').slice(0,120),mine:scope=='my_pins'}))}}catch(e){why.push(scope+' '+e);return{l,pins:[]}}};
+        const lanes=next.length?next:[...(on?qs.map(q=>({q,scope:'my_pins'})):[]),...qs.map(q=>({q,scope:'pins'}))];
+        const all=await Promise.all(lanes.map(one)),seen=new Set,out=[];
+        for(const part of[all.filter(x=>x.l.scope=='my_pins'),all.filter(x=>x.l.scope!='my_pins')])for(let i=0;i<30;i++)for(const x of part){const p=x.pins[i];if(p&&!seen.has(p.full)&&p.full.startsWith('https://i.pinimg.com/')&&p.thumb.startsWith('https://i.pinimg.com/')){seen.add(p.full);out.push(p)}}
+        return JSON.stringify({pins:out,why:why.join(', ')+' '+location.host,next:all.map(x=>x.l).filter(l=>l.bm)})
         """
-        guard let s = try? await quiet.callAsyncJavaScript(js, arguments: ["qs": qs.map { String($0.prefix(120)) }, "on": on], in: nil, contentWorld: .page) as? String,
-              let a = try? JSONSerialization.jsonObject(with: Data(s.utf8)) else { ready = false; return [] }
-        return JSON(a).array.compactMap { p in
-            guard let f = p["full"].string.flatMap(URL.init), let t = p["thumb"].string.flatMap(URL.init) else { return nil }
-            return Found(id: f.absoluteString, label: p["label"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "From Pinterest", full: f, thumb: t, group: p["mine"].double == 1 ? "Saved" : "Pinterest")
-        }
+        do {
+            let r = try await quiet.callAsyncJavaScript(js, arguments: ["qs": qs.map { String($0.prefix(120)) }, "next": next.map { ["q": $0.q, "scope": $0.scope, "bm": $0.bm] }, "on": on], in: nil, contentWorld: .page)
+            guard let s = r as? String else { return ([], next) }
+            let j = JSON(try JSONSerialization.jsonObject(with: Data(s.utf8)))
+            let out: [Found] = j["pins"].array.compactMap { p in
+                guard let f = p["full"].string.flatMap(URL.init), let t = p["thumb"].string.flatMap(URL.init) else { return nil }
+                let name = p["label"].string ?? ""
+                return Found(id: f.absoluteString, label: name.isEmpty ? "From Pinterest" : name, full: f, thumb: t, group: p["mine"].double == 1 ? "Saved" : "Pinterest", r: p["r"].double ?? 1, like: p["like"].string ?? "")
+            }
+            if out.isEmpty { Log.add("pinterest nothing: \(j["why"].string ?? "")", bad: true) }
+            return (out, j["next"].array.compactMap { l in l["q"].string.map { Lane(q: $0, scope: l["scope"].string ?? "pins", bm: l["bm"].string ?? "") } })
+        } catch { ready = false; Log.add("pinterest page: \((error as NSError).domain) \((error as NSError).code)", bad: true); return ([], next) }
     }
     private func open() async {
         if ready { return }
@@ -53,8 +63,8 @@ import WebKit
     }
     private func done(_ ok: Bool) { ready = ok; let w = waiting; waiting = []; w.forEach { $0.resume() } }
     func webView(_ v: WKWebView, didFinish n: WKNavigation!) { done(true) }
-    func webView(_ v: WKWebView, didFail n: WKNavigation!, withError e: Error) { done(false) }
-    func webView(_ v: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { done(false) }
+    func webView(_ v: WKWebView, didFail n: WKNavigation!, withError e: Error) { Log.add("pinterest didn't open: \((e as NSError).code)", bad: true); done(false) }
+    func webView(_ v: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { Log.add("pinterest didn't open: \((e as NSError).code)", bad: true); done(false) }
     func webViewWebContentProcessDidTerminate(_ v: WKWebView) { quiet = nil; done(false) }
 }
 

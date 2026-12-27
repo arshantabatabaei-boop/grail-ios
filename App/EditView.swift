@@ -49,7 +49,7 @@ struct EditView: View {
             }
             .scrollContentBackground(.hidden).background(Color.night.ignoresSafeArea())
             .navigationDestination(item: $page) { p in
-                if p == "cover" { CoverPicker(query: "\(artist) \(title)", artist: artist, art: $art) } else { CropView(source: whole(), art: $art) }
+                if p == "cover" { CoverPicker(query: "\(artist) \(title)", title: title, artist: artist, now: Library.shared.cover(song), art: $art) } else { CropView(source: whole(), art: $art) }
             }
             .navigationTitle("Edit Song").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -84,63 +84,187 @@ struct EditView: View {
     }
 }
 
+/// A wall of whole pictures. Tap one to try it on the song at the top, then keep it.
 struct CoverPicker: View {
     @State var query: String
+    var title = ""
     var artist = ""
+    var now: URL?
     @Binding var art: Art?
     @Environment(\.dismiss) private var dismiss
     @State private var found: [Found] = []
     @State private var busy = true
-    @State private var taking: String?
+    @State private var adding = false
+    @State private var dry = false
+    @State private var page = 0
+    @State private var next: [Pin.Lane] = []
+    @State private var trying: Found?
+    @State private var tried: Art?
+    @State private var shown: CGImage?
+    @State private var load: Task<Void, Never>?
     @State private var photo: PhotosPickerItem?
     @State private var bad = false
     @State private var pin = Pin.shared
     @State private var login = false
     @State private var first: String?
+    @State private var back: [(q: String, found: [Found], next: [Pin.Lane], page: Int, dry: Bool)] = []
+    @State private var keep = false  // going back: the pictures are already here
+    private struct Ask: Equatable { let on: Bool, q: String }
+
     var body: some View {
-        ScrollView {
-            if !pin.on { Button("Connect Pinterest", systemImage: "pin") { login = true }.buttonStyle(.glass).padding(.top, 12) }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach(found) { f in
-                    Button { take(f) } label: { Cover(url: f.thumb, radius: 10, px: 320).overlay { if taking == f.id { ZStack { Color.black.opacity(0.5); ProgressView().tint(.white) }.clipShape(.rect(cornerRadius: 10, style: .continuous)) } } }
-                        .overlay(alignment: .bottomLeading) { if f.group == "Saved" { Text("Saved").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3).background(.black.opacity(0.65), in: .capsule).padding(6) } }
-                        .buttonStyle(.plain).disabled(taking != nil).accessibilityLabel(f.label)
-                }
-            }.padding(16)
+        GeometryReader { g in
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(rows(g.size.width - 24)) { r in
+                        HStack(spacing: 6) { ForEach(r.items) { tile($0, r.height) }; if r.last { Spacer(minLength: 0) } }.frame(height: r.height)
+                    }
+                    if !found.isEmpty, !busy, !dry {
+                        Button { Task { await more() } } label: { if adding { ProgressView().frame(width: 90) } else { Text("Load More") } }.buttonStyle(.glass).controlSize(.large).disabled(adding).padding(.vertical, 18)
+                    }
+                }.padding(12)
+            }
+            .overlay { if busy, found.isEmpty { ProgressView() } else if found.isEmpty { if let d = Net.down { ContentUnavailableView { Label("Can't Search", systemImage: "wifi.exclamationmark") } description: { Text(d) } actions: { SettingsButton() } } else { ContentUnavailableView.search(text: query) } } }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { sleeve }
         .background(Color.night.ignoresSafeArea())
-        .overlay { if busy, found.isEmpty { ProgressView() } else if found.isEmpty { if let d = Net.down { ContentUnavailableView { Label("Can't Search", systemImage: "wifi.exclamationmark") } description: { Text(d) } actions: { SettingsButton() } } else { ContentUnavailableView.search(text: query) } } }
         .navigationTitle("Cover").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Song, album or artist")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Song, person or mood")
         .toolbar {
-            PhotosPicker(selection: $photo, matching: .images) { Label("Photos", systemImage: "photo.on.rectangle") }
-            if pin.on { Menu("More", systemImage: "ellipsis") { Button("Disconnect Pinterest", systemImage: "pin.slash", role: .destructive) { Task { await pin.leave() } } } }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu("More", systemImage: "ellipsis") {
+                    PhotosPicker(selection: $photo, matching: .images) { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
+                    if pin.on { Button("Disconnect Pinterest", systemImage: "pin.slash", role: .destructive) { Task { await pin.leave() } } }
+                    else { Button("Connect Pinterest", systemImage: "pin") { login = true } }
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) { Button("Use", role: .confirm) { art = tried; dismiss() }.disabled(tried == nil) }
         }
         .sheet(isPresented: $login) { PinLogin() }
-        .task(id: "\(pin.on)|\(query)") {
-            if first == nil { first = query; await pin.check() }
-            busy = true
-            try? await Task.sleep(for: .milliseconds(350)); if Task.isCancelled { return }
-            // Pinterest knows people and moods, not the names of leaks.
-            async let pins = pin.find(query == first && !artist.isEmpty ? [query, "\(artist) aesthetic"] : [query])
-            let r = await CoverSearch.find(query); if Task.isCancelled { return }
-            found = r
-            let p = await pins; if Task.isCancelled { return }
-            var mix: [Found] = Array(r.prefix(1))
-            for i in 0..<max(p.count, r.count) { if i < p.count { mix.append(p[i]) }; if i + 1 < r.count { mix.append(r[i + 1]) } }
-            found = Tube.unique(mix); busy = false
-        }
+        .task(id: Ask(on: pin.on, q: query)) { await search() }
         .onChange(of: photo) { _, p in
             guard let p else { return }
-            taking = "photo"
-            Task { if let d = try? await p.loadTransferable(type: Data.self), let c = await Task.detached(operation: { Pic.cover(d) }).value { art = Art(whole: c.whole, square: c.square); dismiss() } else { bad = true }; taking = nil }
+            trying = nil; tried = nil
+            load?.cancel()
+            load = Task { if let d = try? await p.loadTransferable(type: Data.self), let c = await Task.detached(operation: { Pic.cover(d) }).value { wear(c) } else { bad = true } }
         }
         .alert("That picture didn't open", isPresented: $bad) { Button("OK") {} }
+        #if DEBUG
+        .task { if UserDefaults.standard.string(forKey: "check") == "cover" { while found.count < 6 { try? await Task.sleep(for: .milliseconds(300)); if Task.isCancelled { return } }; take(found[1]) } }
+        #endif
     }
+
+    /// The song as it will look, always in view.
+    private var sleeve: some View {
+        HStack(spacing: 14) {
+            ZStack(alignment: .leading) {
+                Record().frame(width: 96, height: 96).offset(x: 34)
+                Group {
+                    if let shown { Image(decorative: shown, scale: 1).resizable().scaledToFill().frame(width: 104, height: 104).clipShape(.rect(cornerRadius: 10, style: .continuous)) }
+                    else if let trying { Cover(url: trying.thumb, size: 104, radius: 10, px: 400) }
+                    else { Cover(url: now, size: 104, radius: 10, px: 400) }
+                }.shadow(color: .black.opacity(0.5), radius: 8, y: 4)
+            }.frame(width: 132, height: 104, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).lineLimit(1)
+                Text(artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 4)
+                if let trying { Button("More Like This", systemImage: "sparkle.magnifyingglass") { similar(trying) }.buttonStyle(.glass).controlSize(.small) }
+                else if !back.isEmpty { Button("Back", systemImage: "chevron.backward") { goBack() }.buttonStyle(.glass).controlSize(.small) }
+                else if !pin.on { Button("Connect Pinterest", systemImage: "pin") { login = true }.buttonStyle(.glass).controlSize(.small) }
+                else { Text("Tap a picture to try it on.").font(.footnote).foregroundStyle(.secondary) }
+            }.frame(height: 100)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10).background(Color.night)
+        .animation(.snappy(duration: 0.2), value: trying)
+    }
+    private func tile(_ f: Found, _ h: Double) -> some View {
+        Button { take(f) } label: {
+            Picture(url: f.thumb, px: 480).frame(width: h * wide(f), height: h).clipShape(.rect(cornerRadius: 8, style: .continuous))
+                .overlay { if trying == f { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.tint, lineWidth: 3); if tried == nil { ProgressView().tint(.white).padding(10).background(.black.opacity(0.6), in: .circle) } } }
+                .overlay(alignment: .topLeading) { if f.group == "Saved" { Text("Saved").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3).background(.black.opacity(0.65), in: .capsule).padding(6) } }
+        }
+        .buttonStyle(.plain).accessibilityLabel(f.label)
+        .contextMenu { Button("More Like This", systemImage: "sparkle.magnifyingglass") { similar(f) } }
+    }
+
+    // MARK: rows that fill the width without cropping or stretching anything
+
+    private struct Row: Identifiable { let id: String, items: [Found], height: Double, last: Bool }
+    private func wide(_ f: Found) -> Double { min(2.1, max(0.55, f.r)) }
+    private func rows(_ w: Double) -> [Row] {
+        guard w > 0 else { return [] }
+        var out: [Row] = [], line: [Found] = [], sum = 0.0
+        for f in found {
+            line.append(f); sum += wide(f)
+            let h = (w - Double(line.count - 1) * 6) / sum
+            if h <= 150 { out.append(Row(id: line[0].id, items: line, height: h, last: false)); line = []; sum = 0 }
+        }
+        if !line.isEmpty { out.append(Row(id: line[0].id, items: line, height: min(130, (w - Double(line.count - 1) * 6) / sum), last: true)) }
+        return out
+    }
+
+    // MARK: finding
+
+    private func search() async {
+        if keep { keep = false; return }
+        busy = true
+        if first == nil { first = query; await pin.check() }
+        try? await Task.sleep(for: .milliseconds(350)); if Task.isCancelled { return }
+        // Pinterest knows people and moods, not the names of leaks.
+        async let pins = pin.find(query == first && !artist.isEmpty ? [query, "\(artist) aesthetic"] : [query])
+        let r = await CoverSearch.find(query); if Task.isCancelled { return }
+        found = r; page = 0; dry = false
+        let p = await pins; if Task.isCancelled { return }
+        next = p.next
+        found = Tube.unique(Array(r.prefix(1)) + mix(p.found, Array(r.dropFirst())))
+        busy = false
+    }
+    private func mix(_ a: [Found], _ b: [Found]) -> [Found] {
+        var out: [Found] = []
+        for i in 0..<max(a.count, b.count) { if i < a.count { out.append(a[i]) }; if i < b.count { out.append(b[i]) } }
+        return out
+    }
+    /// The next pictures always go last, so the ones being looked at stay where they are.
+    private func more() async {
+        let q = query, words = query == first ? [artist, "\(artist) album", title, "\(artist) live"] : ["\(query) cover", "\(query) album", "\(query) art"]
+        adding = true
+        defer { adding = false }
+        let w = page < words.count ? words[page] : ""
+        page += 1
+        async let covers = w.trimmingCharacters(in: .whitespaces).isEmpty ? [] : CoverSearch.find(w)
+        let p = next.isEmpty ? (found: [], next: []) : await pin.find([], next: next), c = await covers
+        guard q == query else { return }
+        next = p.next
+        let was = found.count
+        found = Tube.unique(found + mix(p.found, c))
+        dry = next.isEmpty && page >= words.count
+        if found.count == was, Net.down != nil { Library.shared.alert = Net.down }
+    }
+    private func similar(_ f: Found) {
+        let w = (f.like.isEmpty ? f.label : f.like).replacingOccurrences(of: "This may contain:", with: "", options: .caseInsensitive).trimmingCharacters(in: .whitespaces)
+        back.append((query, found, next, page, dry))
+        found = []; trying = nil
+        query = w
+    }
+    private func goBack() {
+        guard let b = back.popLast() else { return }
+        keep = b.q != query
+        found = b.found; next = b.next; page = b.page; dry = b.dry; query = b.q; busy = false
+    }
+
+    // MARK: trying one on
+
     private func take(_ f: Found) {
-        taking = f.id
-        Task { do { let c = try await Task.detached { try await CoverSearch.get(f) }.value; art = Art(whole: c.whole, square: c.square); dismiss() } catch { bad = true }; taking = nil }
+        load?.cancel()
+        if trying == f, tried != nil { art = tried; dismiss(); return }
+        trying = f; tried = nil; shown = nil
+        load = Task {
+            do { let c = try await Task.detached { try await CoverSearch.get(f) }.value; if !Task.isCancelled { wear(c) } }
+            catch { if !Task.isCancelled { trying = nil; bad = true } }
+        }
     }
+    private func wear(_ c: (whole: Data, square: Data)) { tried = Art(whole: c.whole, square: c.square); shown = Pic.load(c.square, max: 400) }
 }
 
 struct CropView: View {
@@ -202,12 +326,14 @@ struct CutView: View {
     private var touched: Bool { a != 0 || b != b0 || !remove }
     @State private var av = AVPlayer()
     @State private var at = 0.0
-    @State private var on = false
+    @State private var on = false      // hearing the result, with the cut left out
+    @State private var plain = false   // hearing the song as it is
+    @State private var held = false
     @State private var watch: Any?
     private var parts: [ClosedRange<Double>] { remove ? [(0.0, a), (b, song.duration)].filter { $0.1 - $0.0 > 0.05 }.map { $0.0...$0.1 } : [a...b] }
     private var left: Double { parts.reduce(0) { $0 + $1.upperBound - $1.lowerBound } }
     var body: some View {
-        VStack(spacing: 26) {
+        VStack(spacing: 20) {
             Picker("Mode", selection: $remove) { Text("Remove Selection").tag(true); Text("Keep Selection").tag(false) }.pickerStyle(.segmented)
             GeometryReader { g in
                 let w = g.size.width, d = max(song.duration, 0.1)
@@ -221,13 +347,33 @@ struct CutView: View {
                         }
                     }
                     if peaks.isEmpty { ProgressView().frame(maxWidth: .infinity) }
-                    Rectangle().fill(.white).frame(width: 2).offset(x: at / d * w - 1)
                     handle($a, 0...max(0, b - 0.5), w, d, "Start"); handle($b, min(d, a + 0.5)...d, w, d, "End")
-                }.coordinateSpace(.named("wave")).contentShape(.rect).onTapGesture { p in go(p.x / w * d) }
-            }.frame(height: 150)
+                    Rectangle().fill(.white).frame(width: 2).offset(x: at / d * w - 1).allowsHitTesting(false)
+                }.contentShape(.rect).gesture(drag(w, d))
+                // The line's own grip sits under the wave, so it never fights with the purple handles.
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                    Rectangle().fill(.white).frame(width: 2, height: 12).offset(x: at / d * w - 1)
+                    Circle().fill(.white).frame(width: held ? 26 : 20, height: held ? 26 : 20).shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                        .frame(width: 44, height: 44).offset(x: at / d * w - 22)
+                }
+                .frame(width: w, height: 44).contentShape(.rect).gesture(drag(w, d)).offset(y: 150)
+                .animation(.snappy(duration: 0.15), value: held)
+                .accessibilityElement().accessibilityLabel("Position").accessibilityValue(clock(at))
+                .accessibilityAdjustableAction { go(min(max(at + ($0 == .increment ? 5 : -5), 0), d)) }
+            }.coordinateSpace(.named("wave")).frame(height: 194)
+            HStack(spacing: 12) {
+                Button("Start Here") { a = min(at, song.duration - 0.5); if b < a + 0.5 { b = song.duration } }.disabled(at > song.duration - 0.5)
+                Spacer(minLength: 0)
+                Button { play() } label: { Image(systemName: plain ? "pause.fill" : "play.fill").font(.title2).frame(width: 40, height: 40).contentTransition(.symbolEffect(.replace)) }
+                    .buttonBorderShape(.circle).accessibilityLabel(plain ? "Pause" : "Play")
+                Spacer(minLength: 0)
+                Button("End Here") { b = max(at, 0.5); if a > b - 0.5 { a = 0 } }.disabled(at < 0.5)
+            }.buttonStyle(.glass)
+            Text("\(clock(at)) / \(clock(song.duration))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).padding(.top, -14)
             HStack { step("Start", $a, 0...max(0, b - 0.5)); Spacer(); step("End", $b, min(song.duration, a + 0.5)...max(song.duration, 0.1)) }
             Button { listen() } label: { Label(on ? "Stop" : "Listen to Result", systemImage: on ? "stop.fill" : "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.glass).controlSize(.large)
-            Text(!touched ? "Drag the purple handles to pick a part." : left < 3 ? "Leave at least 3 seconds." : "The song will be \(clock(left)) long.").foregroundStyle(.secondary)
+            Text(!touched ? "Drag the purple handles, or move the white line and tap Start Here or End Here." : left < 3 ? "Leave at least 3 seconds." : "The song will be \(clock(left)) long.").foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()
         }
         .padding(20).background(Color.night.ignoresSafeArea())
@@ -255,15 +401,29 @@ struct CutView: View {
             Stepper(n) { v.wrappedValue = min(v.wrappedValue + 0.1, r.upperBound) } onDecrement: { v.wrappedValue = max(v.wrappedValue - 0.1, r.lowerBound) }.labelsHidden()
         }
     }
+    private func drag(_ w: CGFloat, _ d: Double) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("wave"))
+            .onChanged { v in held = true; on = false; at = min(max(v.location.x / w * d, 0), d) }
+            .onEnded { _ in go(min(at, max(0, d - 0.1))); if !plain { av.pause() }; held = false }
+    }
+    private func play() {
+        if plain { av.pause(); plain = false; return }
+        on = false; plain = true
+        if at >= song.duration - 0.2 { go(0) }
+        av.play()
+    }
     private func go(_ t: Double) { at = t; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
     /// Plays a few seconds up to the cut, jumps over it, and carries on.
     private func listen() {
         if on { av.pause(); on = false; return }
+        plain = false
         guard let f = parts.first else { return }
         go(remove && a > 0.05 ? max(0, a - 3) : f.lowerBound); av.play(); on = true
     }
     private func tick(_ t: Double) {
+        guard !held else { return }
         at = t
+        if plain, t >= song.duration - 0.05 { plain = false; av.pause() }
         guard on else { return }
         if remove, t >= a, t < b - 0.02 { if b >= song.duration - 0.1 { av.pause(); on = false } else { go(b) } }
         else if t >= (remove ? song.duration - 0.05 : b) { av.pause(); on = false }

@@ -17,6 +17,7 @@ import SwiftUI
     private(set) var duration = 0.0
     var time = 0.0
     var scrubbing = false
+    @ObservationIgnored private var seeking = false
     @ObservationIgnored private let av = AVPlayer()
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var load: Task<Void, Never>?
@@ -24,8 +25,8 @@ import SwiftUI
 
     init() {
         av.allowsExternalPlayback = false
-        bag.append(av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated { guard let self, !self.scrubbing, self.playing else { return }; self.time = t.seconds }
+        bag.append(av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 5), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { guard let self, !self.scrubbing, !self.seeking, self.playing else { return }; self.time = t.seconds }
         })
         bag.append(av.observe(\.timeControlStatus) { [weak self] p, _ in
             let s = p.timeControlStatus
@@ -57,6 +58,7 @@ import SwiftUI
     private func start(_ u: URL) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
+        seeking = false
         av.replaceCurrentItem(with: AVPlayerItem(url: u))
         av.play()
     }
@@ -90,7 +92,7 @@ import SwiftUI
     func toggle() { playing ? av.pause() : av.play() }
     func pause() { av.pause() }
     func stop() { load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); item = nil; loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
-    func seek(_ t: Double) { time = t; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in Task { @MainActor in self?.tell() } } }
+    func seek(_ t: Double) { time = t; seeking = true; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in Task { @MainActor in guard done else { return }; self?.seeking = false; self?.tell() } } }
     func back() { if time > 3 { seek(0) } else { skip(-1) } }
     func skip(_ n: Int, wrap: Bool = true) {
         let l = Library.shared.songs
