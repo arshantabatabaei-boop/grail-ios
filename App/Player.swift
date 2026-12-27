@@ -20,6 +20,7 @@ import SwiftUI
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var fetching = false  // YouTube is still answering, so there is nothing to play yet
     @ObservationIgnored private var broke: Any?
+    @ObservationIgnored private var clip = false, stuck = false, clipEnds = Double.infinity, full: URL?, failed: Error?
     @ObservationIgnored private let av = AVPlayer()
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var load: Task<Void, Never>?
@@ -28,7 +29,7 @@ import SwiftUI
     init() {
         av.allowsExternalPlayback = false
         bag.append(av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 5), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated { guard let self else { return }; self.doze(); guard !self.scrubbing, !self.seeking, self.playing else { return }; self.time = t.seconds }
+            MainActor.assumeIsolated { guard let self else { return }; self.doze(); guard !self.scrubbing, !self.seeking, self.playing else { return }; if self.clip, t.seconds >= self.clipEnds { self.beyond(t.seconds) } else { self.time = t.seconds } }
         })
         bag.append(av.observe(\.timeControlStatus) { [weak self] p, _ in
             let s = p.timeControlStatus
@@ -37,7 +38,7 @@ import SwiftUI
         let n = NotificationCenter.default
         bag.append(n.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] m in
             let ended = m.object as? AVPlayerItem
-            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.item?.preview == true { self.stop() } else if self.sleepsAtEnd { self.sleepsAtEnd = false; self.av.pause(); self.seek(0) } else { self.skip(1, wrap: false) } }
+            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.clip { self.beyond(self.time) } else if self.item?.preview == true { self.stop() } else if self.sleepsAtEnd { self.sleepsAtEnd = false; self.av.pause(); self.seek(0) } else { self.skip(1, wrap: false) } }
         })
         bag.append(n.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] m in
             let i = m.userInfo
@@ -87,7 +88,7 @@ import SwiftUI
     private func go(_ s: Song) {
         let l = Library.shared
         guard let u = l.url(s) else { return }
-        load?.cancel(); fetching = false; broke = nil
+        load?.cancel(); forget()
         item = Item(id: s.id, title: s.name, artist: s.artist, cover: l.cover(s))
         time = 0; duration = s.duration
         Sounds.shared.tune(s.id)
@@ -96,22 +97,53 @@ import SwiftUI
     func preview(_ v: Video) {
         if item?.id == v.id { toggle(); return }
         // The old song has to leave the player, or pressing play while this one loads would bring it back.
-        load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); Sounds.shared.tune(nil); fetching = true
+        load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); Sounds.shared.tune(nil); forget(); fetching = true; clipEnds = .infinity
         order = []; time = 0; duration = 0; loading = true
         item = Item(id: v.id, title: v.title, artist: "Preview from YouTube", cover: v.thumb, preview: true)
         load = Task {
+            // Both at once: the beginning plays within a second, and the whole song takes over when that runs out.
+            async let start0 = opening(v.id)
+            async let whole = source(v.id)
+            if let c = await start0, !Task.isCancelled, item?.id == v.id {
+                fetching = false; clip = true
+                start(c)
+                clipEnds = await Player.heard(c)
+                duration = max(duration, v.seconds); tell()
+            }
             do {
-                let u = try await source(v.id)
+                let u = try await whole
                 if Task.isCancelled { return }
-                fetching = false
-                start(u)
-                watch(v)
-                if let d = try? await av.currentItem?.asset.load(.duration).seconds, d.isFinite, !Task.isCancelled { duration = d; tell() }
-            } catch { if !Task.isCancelled { fail(v, error) } }
+                if clip { full = u; if stuck { takeOver(at: time) } } else { fetching = false; start(u); watch(v) }
+                if let d = try? await AVURLAsset(url: u).load(.duration).seconds, d.isFinite, !Task.isCancelled { duration = d; tell() }
+            } catch { if !Task.isCancelled { if clip, !stuck { failed = error } else { fail(v, error) } } }
         }
     }
+    /// How much of the opening is really there. The file says it is longer than that.
+    private nonisolated static func heard(_ u: URL) async -> Double {
+        guard let a = try? AVAudioFile(forReading: u) else {
+            let t = AVURLAsset(url: u); let n = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let r = (try? await t.loadTracks(withMediaType: .audio).first?.load(.estimatedDataRate)).flatMap { $0 } ?? 128_000
+            return max(5, Double(n) * 8 / Double(max(r, 64_000)) - 3)
+        }
+        return max(5, min(Double(a.length) / a.processingFormat.sampleRate, Double((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 17_000) - 2)
+    }
+    private func takeOver(at t: Double) {
+        guard clip, let u = full, let i = item else { return }
+        clip = false; stuck = false; full = nil; fetching = false
+        start(u); seek(t)
+        watch(Video(id: i.id, title: i.title, channel: "", length: ""))
+    }
+    /// The opening has run out, or someone jumped past it.
+    private func beyond(_ t: Double) {
+        time = t
+        if full != nil { takeOver(at: t) }
+        else if let e = failed, let i = item { fail(Video(id: i.id, title: i.title, channel: "", length: ""), e) }
+        else { stuck = true; fetching = true; loading = true; av.pause() }
+    }
+    private func forget() { fetching = false; broke = nil; clip = false; stuck = false; full = nil; failed = nil }
     /// Where a preview's sound comes from. The checks put a file here instead of YouTube.
     @ObservationIgnored var source: (String) async throws -> URL = Tube.sound
+    @ObservationIgnored var opening: (String) async -> URL? = Tube.clip
     private func fail(_ v: Video, _ e: Error?) {
         guard item?.id == v.id else { return }
         Log.add("preview \(v.id) \(e.map { "\($0)" } ?? "no reason")", bad: true)
@@ -128,8 +160,8 @@ import SwiftUI
     }
     func toggle() { if fetching { return }; playing ? av.pause() : av.play() }
     func pause() { av.pause() }
-    func stop() { load?.cancel(); fetching = false; broke = nil; av.pause(); av.replaceCurrentItem(with: nil); item = nil; Sounds.shared.tune(nil); loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
-    func seek(_ t: Double) { time = t; seeking = true; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in Task { @MainActor in guard done else { return }; self?.seeking = false; self?.tell() } } }
+    func stop() { load?.cancel(); forget(); av.pause(); av.replaceCurrentItem(with: nil); item = nil; Sounds.shared.tune(nil); loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+    func seek(_ t: Double) { if clip, t >= clipEnds { beyond(t); return }; time = t; seeking = true; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in Task { @MainActor in guard done else { return }; self?.seeking = false; self?.tell() } } }
     func back() { if time > 3 { seek(0) } else { skip(-1) } }
     func skip(_ n: Int, wrap: Bool = true) {
         let l = Library.shared.songs

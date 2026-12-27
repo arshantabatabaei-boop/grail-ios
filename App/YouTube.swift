@@ -1,7 +1,7 @@
 import Foundation
 import YouTubeKit
 
-struct Video: Identifiable, Hashable, Codable { let id: String, title: String, channel: String, length: String; var thumb: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! } }
+struct Video: Identifiable, Hashable, Codable { let id: String, title: String, channel: String, length: String; var seconds: Double { length.split(separator: ":").reduce(0) { $0 * 60 + (Double($1) ?? 0) } }; var thumb: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! } }
 struct Playlist: Identifiable, Hashable { let id: String, title: String, by: String, count: String, thumb: URL? }
 
 enum Tube {
@@ -67,9 +67,35 @@ enum Tube {
         return Video(id: id, title: j["title"].string ?? "Untitled", channel: j["author_name"].string ?? "", length: "")
     }
 
+    /// The quick way: YouTube's own iPhone app gets plain addresses in a fraction of a second. Some songs only give their first part this way.
+    static func quick(_ id: String) async -> (url: URL, size: Int)? {
+        var r = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!)
+        r.httpMethod = "POST"; r.timeoutInterval = 8
+        for (k, v) in ["Content-Type": "application/json", "X-YouTube-Client-Name": "5", "X-YouTube-Client-Version": "21.02.3", "User-Agent": "com.google.ios.youtube/21.02.3 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"] { r.setValue(v, forHTTPHeaderField: k) }
+        let app: [String: Any] = ["clientName": "IOS", "clientVersion": "21.02.3", "hl": "en", "gl": "US", "deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"]
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["videoId": id, "contentCheckOk": true, "racyCheckOk": true, "context": ["client": app]] as [String: Any])
+        guard let (d, _) = try? await Net.send(r), let j = try? JSONSerialization.jsonObject(with: d) else { return nil }
+        let best = JSON(j)["streamingData"]["adaptiveFormats"].array.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") && $0["url"].string != nil }.max { ($0["bitrate"].double ?? 0) < ($1["bitrate"].double ?? 0) }
+        guard let best, let u = best["url"].string.flatMap(URL.init), let n = best["contentLength"].string.flatMap(Int.init) else { return nil }
+        return (u, n)
+    }
+    static func part(_ u: URL, _ from: Int, _ to: Int) async -> Data? {
+        var r = URLRequest(url: u); r.setValue("bytes=\(from)-\(to)", forHTTPHeaderField: "Range")
+        guard let (d, a) = try? await Net.send(r), a?.statusCode == 206, !d.isEmpty else { return nil }
+        return d
+    }
+    /// The first half minute or so as a file, to start playing while the whole song is still being looked up.
+    static func clip(_ id: String) async -> URL? {
+        guard let q = await quick(id), let d = await part(q.url, 0, min(q.size, 700_000) - 1) else { return nil }
+        let f = URL.temporaryDirectory.appending(path: "clip-\(id).m4a")
+        return (try? d.write(to: f, options: .atomic)) == nil ? nil : f
+    }
+
     /// The address of a video's sound. YouTube hands out m4a (AAC), which Spotify plays as it is.
     static func sound(_ id: String) async throws -> URL {
         why = "no sound found"
+        if let q = await quick(id), await part(q.url, max(0, q.size - 2000), q.size - 1) != nil, await part(q.url, q.size / 2, q.size / 2 + 999) != nil { return q.url }
+        try Task.checkCancellation()
         do {
             let s = try await YouTube(videoID: id, methods: [.local]).streams
             if let a = s.filterAudioOnly().filter({ $0.fileExtension == .m4a }).highestAudioBitrateStream() { return a.url }

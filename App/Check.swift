@@ -137,7 +137,8 @@ struct CheckSheet: View {
         // A YouTube preview while a song plays: the song must never come back, not even when play is pressed too early.
         if lib.songs.count > 1, let from = lib.url(lib.songs[1]) {
             let p = Player.shared, old = lib.songs[0], v = Video(id: "previewtest", title: "Preview", channel: "", length: "")
-            let real = p.source
+            let real = p.source, realStart = p.opening
+            p.opening = { _ in nil }
             p.source = { _ in try await Task.sleep(for: .seconds(3)); return from }
             p.play(old, in: lib.songs); try? await Task.sleep(for: .seconds(2))
             p.preview(v); try? await Task.sleep(for: .seconds(1))
@@ -149,7 +150,13 @@ struct CheckSheet: View {
             p.source = { _ in URL(string: "https://nothere.invalid/a.m4a")! }
             p.preview(Video(id: "brokentest1", title: "Broken", channel: "", length: "")); for _ in 0..<40 where lib.alert == nil { try? await Task.sleep(for: .milliseconds(500)) }
             say("preview error shown", lib.alert != nil && p.item == nil, lib.alert ?? "nothing"); lib.alert = nil
-            p.source = real; p.stop()
+            // The opening first, then the whole song from the same place.
+            p.opening = { _ in from }; p.source = { _ in try await Task.sleep(for: .seconds(3)); return from }
+            p.preview(Video(id: "openingtest", title: "Opening", channel: "", length: "0:20")); try? await Task.sleep(for: .seconds(2))
+            let early = p.playing && p.time > 0.3
+            try? await Task.sleep(for: .seconds(2)); p.seek(p.duration - 1.5); try? await Task.sleep(for: .milliseconds(1000))
+            say("opening then whole", early && p.playing && p.item?.id == "openingtest" && p.time > p.duration - 2.5, "early \(early), at \(p.time) of \(p.duration)")
+            p.source = real; p.opening = realStart; p.stop()
         }
         // Slowed with reverb: time must pass slower, and the sound must stay under the top.
         if let s = lib.songs.first(where: { $0.duration > 15 }) {
