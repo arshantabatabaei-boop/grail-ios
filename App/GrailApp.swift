@@ -64,7 +64,7 @@ struct Welcome: View {
                 Label("Open the Spotify folder and tap Open.", systemImage: "3.circle.fill")
             }.foregroundStyle(.secondary)
             Spacer()
-            Button { pick = true } label: { Text("Choose Folder").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6) }.buttonStyle(.glassProminent)
+            Button { pick = true } label: { Label("Choose Folder", systemImage: "folder.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6) }.buttonStyle(.glassProminent)
         }
         .padding(28).background { Backdrop(url: nil) }
         .folderPicker($pick)
@@ -86,28 +86,3 @@ struct FolderPicker: ViewModifier {
     }
 }
 extension View { func folderPicker(_ b: Binding<Bool>) -> some View { modifier(FolderPicker(show: b)) } }
-
-/// The playing cover cut into the grooves of a giant record. A still picture, so it costs nothing while scrolling.
-struct Backdrop: View {
-    let url: URL?
-    var dim = 0.0
-    @State private var im: CGImage?
-    private static let made = NSCache<NSString, CGImage>()
-    var body: some View {
-        Color.night
-            .overlay { if let im { Image(decorative: im, scale: 1).resizable().scaledToFill().opacity(1 - dim).id(url).transition(.opacity) } }
-            .clipped().ignoresSafeArea()
-            .task(id: url) {
-                let k = (url?.absoluteString ?? "none") as NSString
-                if let h = Backdrop.made.object(forKey: k) { im = h; return }
-                var c: CGImage?
-                if let url { c = await PicCache.shared.get(url, 400) }
-                let g = await Task.detached(priority: .utility) { [c] in Pic.grooves(c) }.value
-                guard let g, !Task.isCancelled else { return }
-                Backdrop.made.countLimit = 6
-                Backdrop.made.setObject(g, forKey: k)
-                withAnimation(.easeInOut(duration: 0.5)) { im = g }
-            }
-            .accessibilityHidden(true)
-    }
-}

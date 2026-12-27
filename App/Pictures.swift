@@ -49,48 +49,6 @@ enum Pic {
         let cut = abs(w - h) < max(w, h) * 0.02 ? Cut(x: 0, y: 0, side: min(w, h) / w) : Square.spots(Square.look(load(jpeg(im), max: 1000) ?? im), w, h)[0].cut
         return (jpeg(im, 0.94), crop(im, cut))
     }
-
-    /// The backdrop: the cover cut into the grooves of a giant record, purple on black. Drawn once per song.
-    static func grooves(_ cover: CGImage?, w: Int = 660, h: Int = 1430) -> CGImage? {
-        let side = Int(Double(w) * 2.3), g = cover.map { grey($0, 220, 220) }
-        let cx = Double(w) / 2, cy = Double(h) * 0.33, left = cx - Double(side) / 2, top = cy - Double(side) * 0.5
-        var sum = 0.0
-        if let g { sum = g.reduce(0.0) { $0 + Double($1) } / Double(g.count) / 255 }
-        let gain = min(1.5, 0.3 / max(sum, 0.001))
-        var px = [UInt8](repeating: 255, count: w * h * 4)
-        let ink: [(Double, Double, Double, Double)] = [(0, 7, 4, 12), (0.3, 26, 12, 52), (0.62, 72, 32, 142), (0.86, 134, 82, 226), (1, 196, 164, 250)]
-        px.withUnsafeMutableBufferPointer { px in
-            for y in 0..<h { for x in 0..<w {
-                let dx = Double(x) - cx, dy = Double(y) - cy, r = (dx * dx + dy * dy).squareRoot(), a = atan2(dy, dx)
-                var tone = 0.0
-                if let g {
-                    let u = (Double(x) - left) / Double(side) * 219, v = (Double(y) - top) / Double(side) * 219
-                    if u >= 0, v >= 0, u < 219, v < 219 {
-                        let i = Int(u), j = Int(v), fu = u - Double(i), fv = v - Double(j)
-                        let p = (Double(g[j * 220 + i]) * (1 - fu) + Double(g[j * 220 + i + 1]) * fu) * (1 - fv) + (Double(g[(j + 1) * 220 + i]) * (1 - fu) + Double(g[(j + 1) * 220 + i + 1]) * fu) * fv
-                        tone = p / 255 * gain * min(1, (219 - v) / 95)  // melts away, no edge
-                    }
-                }
-                let light = pow(cos(a + 2.25) * 0.5 + 0.5, 22) + 0.7 * pow(cos(a + 0.62) * 0.5 + 0.5, 30)
-                let t = min(1, tone * 0.95 + 0.05 + 0.3 * light), pitch = 6.0
-                let off = abs((r / pitch).truncatingRemainder(dividingBy: 1) - 0.5) * pitch
-                var line = min(1, max(0, pow(t, 0.75) * pitch * 0.47 - off + 0.6))
-                if (r / pitch).truncatingRemainder(dividingBy: 44) < 1.6 { line *= 0.2 }
-                line *= min(1, max(0.1, 1.15 - Double(y) / Double(h) * 1.25))
-                let k = min(1, 0.26 + t * 0.62)
-                var c = (7.0, 4.0, 12.0)
-                for n in 1..<ink.count where k <= ink[n].0 {
-                    let p = ink[n - 1], q = ink[n], f = (k - p.0) / (q.0 - p.0)
-                    c = (p.1 + (q.1 - p.1) * f, p.2 + (q.2 - p.2) * f, p.3 + (q.3 - p.3) * f); break
-                }
-                let i = (y * w + x) * 4
-                px[i] = UInt8(7 + (c.0 - 7) * line); px[i + 1] = UInt8(4 + (c.1 - 4) * line); px[i + 2] = UInt8(12 + (c.2 - 12) * line)
-            } }
-        }
-        guard let pr = CGDataProvider(data: Data(px) as CFData) else { return nil }
-        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: pr, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-    }
 }
 
 /// Pictures decoded off the main thread at the size they are shown, so lists scroll at full speed.

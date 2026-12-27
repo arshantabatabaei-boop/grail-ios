@@ -64,7 +64,7 @@ struct LyricsView: View {
         }
         .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12), .init(color: .black, location: 0.88), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
         .overlay {
-            if let error { ContentUnavailableView { Label("Can't Load Lyrics", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: { Button("Try Again") { again += 1 } } }
+            if let error { ContentUnavailableView { Label("Can't Load Lyrics", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: { Button("Try Again", systemImage: "arrow.clockwise") { again += 1 } } }
             else if words == nil { ProgressView() }
             else if words?.lines.isEmpty == true { ContentUnavailableView("No Lyrics", systemImage: "quote.bubble", description: Text("Nobody has written them down for this song yet.")) }
         }

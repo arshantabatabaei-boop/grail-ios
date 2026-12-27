@@ -73,7 +73,7 @@ struct Record: View {
 }
 
 struct Route: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.tintColor = .secondaryLabel; v.activeTintColor = UIColor(Color.grape); return v }
+    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.tintColor = .white; v.activeTintColor = UIColor(Color.grape); return v }
     func updateUIView(_ v: AVRoutePickerView, context: Context) {}
 }
 
@@ -105,7 +105,7 @@ struct NowPlaying: View {
                             Text(player.item?.artist ?? "").font(.title3).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 12)
-                        if let song { Button("Edit", systemImage: "pencil") { edit = song }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large) }
+                        if let song { Button("Edit", systemImage: "pencil") { edit = song }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).tint(.white) }
                     }
                     Scrubber()
                     HStack {
@@ -115,17 +115,17 @@ struct NowPlaying: View {
                     }.buttonStyle(.plain).padding(.horizontal, 18)
                     HStack(spacing: 0) {
                         BoostButton(kind: .bass); Spacer(minLength: 0); BoostButton(kind: .volume); Spacer(minLength: 0); BoostButton(kind: .speed); Spacer(minLength: 0)
-                        Button { withAnimation(.smooth(duration: 0.35)) { words.toggle() } } label: { ToolFace(name: "Lyrics", icon: words ? "quote.bubble.fill" : "quote.bubble", on: words) }.buttonStyle(.plain)
+                        Button { withAnimation(.smooth(duration: 0.35)) { words.toggle() } } label: { ToolFace(name: "Lyrics", icon: "quote.bubble.fill", on: words) }.buttonStyle(.plain)
                         Spacer(minLength: 0); SleepButton(); Spacer(minLength: 0)
-                        VStack(spacing: 0) { Route().frame(width: 44, height: 32); Text("AirPlay").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).fixedSize() }.frame(width: 52, height: 52).accessibilityElement(children: .contain).accessibilityLabel("AirPlay")
+                        VStack(spacing: 7) { Route().frame(width: 50, height: 50).toolGlass(false); Text("AirPlay").font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.75)).fixedSize() }.frame(width: 56).accessibilityElement(children: .contain).accessibilityLabel("AirPlay")
                     }.padding(.horizontal, -10)
                 }.padding(.horizontal, 30)
                 Spacer(minLength: 8)
             }.frame(width: g.size.width)
         }
         .background { Backdrop(url: player.item?.cover) }
-        .overlay(alignment: .topLeading) { Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).padding(.leading, 18) }
-        .overlay(alignment: .topTrailing) { if player.item?.preview != true { Button("Car Mode", systemImage: "car.fill") { car = true }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).padding(.trailing, 18) } }
+        .overlay(alignment: .topLeading) { Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).tint(.white).padding(.leading, 18) }
+        .overlay(alignment: .topTrailing) { if player.item?.preview != true { Button("Car Mode", systemImage: "car.fill") { car = true }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).tint(.white).padding(.trailing, 18) } }
         .fullScreenCover(isPresented: $car) { CarView() }
         #if DEBUG
         .task { let m = UserDefaults.standard.string(forKey: "check"); if m == "lyrics" { words = true }; if m == "car" { try? await Task.sleep(for: .seconds(1)); car = true } }
@@ -135,7 +135,7 @@ struct NowPlaying: View {
 }
 enum Boost: String {
     case bass = "Bass", volume = "Volume", speed = "Speed", reverb = "Reverb"
-    var icon: String { switch self { case .bass: "hifispeaker.fill"; case .volume: "speaker.wave.3.fill"; case .speed: "gauge.with.dots.needle.50percent"; case .reverb: "dot.radiowaves.left.and.right" } }
+    var icon: String { switch self { case .bass: "hifispeaker.2.fill"; case .volume: "speaker.wave.3.fill"; case .speed: "gauge.with.dots.needle.67percent"; case .reverb: "dot.radiowaves.left.and.right" } }
     /// Where the song is as it was made.
     var rest: Double { self == .speed ? 0.5 : 0 }
     @MainActor var value: Double {
@@ -144,16 +144,31 @@ enum Boost: String {
     }
     func text(_ v: Double) -> String { self == .speed ? (v == 0.5 ? "Normal" : String(format: "%.2f×", 0.7 + v * 0.6)) : v < 0.005 ? "Off" : v > 0.995 ? "Max" : "\(Int((v * 100).rounded()))%" }
 }
-/// An icon with its name under it, purple while it is on.
+/// A round glass button like the ones in Control Center, its name under it. Fills with purple while it is on.
 struct ToolFace: View {
     let name: String, icon: String, on: Bool
+    var level: Double? = nil  // how full the icon is drawn, for icons with waves
     var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 21, weight: .medium)).frame(height: 26)
-            Text(name).font(.caption2.weight(.semibold)).lineLimit(1).fixedSize()
-        }.foregroundStyle(on ? Color.grape : Color.white.opacity(0.85)).frame(width: 52, height: 52).contentShape(.rect)
+        VStack(spacing: 7) {
+            Image(systemName: icon, variableValue: level).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                .contentTransition(.symbolEffect(.replace)).frame(width: 50, height: 50).toolGlass(on)
+            Text(name).font(.caption2.weight(.semibold)).foregroundStyle(on ? Color.grape : .white.opacity(0.75)).lineLimit(1).fixedSize()
+        }.frame(width: 56).contentShape(.rect)
     }
 }
+extension View { func toolGlass(_ on: Bool) -> some View { glassEffect(on ? .regular.tint(Color.grape.opacity(0.75)).interactive() : .regular.interactive(), in: .circle) } }
+/// The icon on a small coloured tile, like the rows in Settings.
+struct TileLabel: LabelStyle {
+    let color: Color
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) {
+            configuration.icon.font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(width: 30, height: 30)
+                .background(color.gradient, in: .rect(cornerRadius: 8, style: .continuous))
+            configuration.title.foregroundStyle(.primary)
+        }
+    }
+}
+extension LabelStyle where Self == TileLabel { static func tile(_ c: Color) -> TileLabel { TileLabel(color: c) } }
 /// A button that pops up its slider.
 struct BoostButton: View {
     let kind: Boost
@@ -162,13 +177,13 @@ struct BoostButton: View {
     @State private var sounds = Sounds.shared
     @State private var open = false
     var body: some View {
-        Button { open = true } label: { ToolFace(name: kind.rawValue, icon: kind.icon, on: amount != kind.rest || verb > 0) }
+        Button { open = true } label: { ToolFace(name: kind.rawValue, icon: kind.icon, on: amount != kind.rest || verb > 0, level: kind == .volume ? 0.34 + amount * 0.66 : nil) }
         .buttonStyle(.plain)
         .accessibilityLabel(kind == .speed ? "Speed and reverb" : kind.rawValue + " boost").accessibilityValue(kind.text(amount))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(spacing: 12) {
                 if kind == .speed {
-                    HStack(spacing: 8) { preset("Slowed", 0.25, 0.55); preset("Normal", 0.5, 0); preset("Sped Up", 0.88, 0) }
+                    HStack(spacing: 8) { preset("Slowed", "tortoise.fill", 0.25, 0.55); preset("Normal", "music.note", 0.5, 0); preset("Sped Up", "hare.fill", 0.88, 0) }
                     BoostBar(kind: .speed, amount: $amount); BoostBar(kind: .reverb, amount: $verb)
                 } else { BoostBar(kind: kind, amount: $amount) }
                 SaveSound(amounts: [amount, verb])
@@ -182,9 +197,9 @@ struct BoostButton: View {
             #endif
         }
     }
-    private func preset(_ name: String, _ v: Double, _ r: Double) -> some View {
+    private func preset(_ name: String, _ icon: String, _ v: Double, _ r: Double) -> some View {
         Button { withAnimation(.snappy) { amount = v; verb = r }; Boost.speed.value = v; Boost.reverb.value = r } label: {
-            Text(name).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 38).background(amount == v && verb == r ? Color.grape.opacity(0.7) : .white.opacity(0.12), in: .capsule)
+            VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(height: 22); Text(name).font(.caption.weight(.semibold)) }.frame(maxWidth: .infinity).frame(height: 58).background(amount == v && verb == r ? Color.grape.opacity(0.7) : .white.opacity(0.12), in: .rect(cornerRadius: 18, style: .continuous))
         }.buttonStyle(.plain).sensoryFeedback(.selection, trigger: amount == v)
     }
 }
@@ -194,11 +209,11 @@ struct SleepButton: View {
         let on = player.sleepAt != nil || player.sleepsAtEnd
         Menu {
             if on { Button("Turn Off", systemImage: "xmark") { player.sleep(minutes: nil) } }
-            ForEach([15, 30, 45, 60], id: \.self) { m in Button("\(m) minutes") { player.sleep(minutes: Double(m)) } }
-            Button("End of this song") { player.sleepAfterSong() }
+            ForEach([15, 30, 45, 60], id: \.self) { m in Button("\(m) minutes", systemImage: "timer") { player.sleep(minutes: Double(m)) } }
+            Button("End of this song", systemImage: "music.note") { player.sleepAfterSong() }
         } label: {
             TimelineView(.periodic(from: .now, by: 20)) { t in
-                ToolFace(name: player.sleepAt.map { "\(max(1, Int(($0.timeIntervalSince(t.date) / 60).rounded(.up)))) min" } ?? "Sleep", icon: on ? "moon.fill" : "moon", on: on)
+                ToolFace(name: player.sleepAt.map { "\(max(1, Int(($0.timeIntervalSince(t.date) / 60).rounded(.up)))) min" } ?? "Sleep", icon: on ? "moon.zzz.fill" : "moon.fill", on: on)
             }
         }.accessibilityLabel("Sleep timer")
     }

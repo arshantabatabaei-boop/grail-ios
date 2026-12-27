@@ -32,19 +32,19 @@ struct EditView: View {
                             else { Cover(url: Library.shared.cover(song), size: 190, radius: 14, px: 700) }
                         }
                         HStack {
-                            Button("Change Cover") { page = "cover" }
-                            Button("Adjust") { page = "adjust" }
+                            Button("Change Cover", systemImage: "photo.fill") { page = "cover" }
+                            Button("Adjust", systemImage: "crop") { page = "adjust" }
                         }.buttonStyle(.glass)
                     }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
                 }
                 Section {
                     TextField("Title", text: $title); TextField("Artist", text: $artist)
-                    Button { find() } label: { HStack { Label("Find Real Name", systemImage: "sparkles"); Spacer(); if finding { ProgressView() } } }.disabled(finding || title.isEmpty)
+                    Button { find() } label: { HStack { Label("Find Real Name", systemImage: "sparkles").labelStyle(.tile(.purple)); Spacer(); if finding { ProgressView() } } }.disabled(finding || title.isEmpty)
                 }.autocorrectionDisabled()
-                Section { Toggle("Keep at Bottom of List", isOn: $bottom) } footer: { Text("Moves the song below Z when Spotify sorts by title.") }
+                Section { Toggle(isOn: $bottom) { Label("Keep at Bottom of List", systemImage: "arrow.down.to.line").labelStyle(.tile(.indigo)) } } footer: { Text("Moves the song below Z when Spotify sorts by title.") }
                 Section {
-                    NavigationLink { CutView(song: song, keep: $keep) } label: { LabeledContent { Text(keep.map { "Now \(clock($0.reduce(0) { $0 + $1.upperBound - $1.lowerBound }))" } ?? clock(song.duration)) } label: { Label("Cut Song", systemImage: "scissors") } }.disabled(original)
-                    if !song.kept.isEmpty { Toggle(isOn: $original) { Label("Bring Back Original Sound", systemImage: "arrow.uturn.backward") }.disabled(keep != nil) }
+                    NavigationLink { CutView(song: song, keep: $keep) } label: { LabeledContent { Text(keep.map { "Now \(clock($0.reduce(0) { $0 + $1.upperBound - $1.lowerBound }))" } ?? clock(song.duration)) } label: { Label("Cut Song", systemImage: "scissors").labelStyle(.tile(.pink)) } }.disabled(original)
+                    if !song.kept.isEmpty { Toggle(isOn: $original) { Label("Bring Back Original Sound", systemImage: "arrow.uturn.backward").labelStyle(.tile(.blue)) }.disabled(keep != nil) }
                 } footer: { Text("Grail keeps the original in the Files app.") }
             }
             .scrollContentBackground(.hidden).background(Color.night.ignoresSafeArea())
@@ -119,7 +119,7 @@ struct CoverPicker: View {
                         HStack(spacing: 6) { ForEach(r.items) { tile($0, r.height) }; if r.last { Spacer(minLength: 0) } }.frame(height: r.height)
                     }
                     if !found.isEmpty, !busy, !dry {
-                        Button { Task { await more() } } label: { if adding { ProgressView().frame(width: 90) } else { Text("Load More") } }.buttonStyle(.glass).controlSize(.large).disabled(adding).padding(.vertical, 18)
+                        Button { Task { await more() } } label: { if adding { ProgressView().frame(width: 90) } else { Label("Load More", systemImage: "arrow.down.circle.fill") } }.buttonStyle(.glass).controlSize(.large).disabled(adding).padding(.vertical, 18)
                     }
                 }.padding(12)
             }
@@ -363,12 +363,12 @@ struct CutView: View {
                 .accessibilityAdjustableAction { go(min(max(at + ($0 == .increment ? 5 : -5), 0), d)) }
             }.coordinateSpace(.named("wave")).frame(height: 194)
             HStack(spacing: 12) {
-                Button("Start Here") { a = min(at, song.duration - 0.5); if b < a + 0.5 { b = song.duration } }.disabled(at > song.duration - 0.5)
+                Button("Start Here", systemImage: "arrow.right.to.line") { a = min(at, song.duration - 0.5); if b < a + 0.5 { b = song.duration } }.disabled(at > song.duration - 0.5)
                 Spacer(minLength: 0)
                 Button { play() } label: { Image(systemName: plain ? "pause.fill" : "play.fill").font(.title2).frame(width: 40, height: 40).contentTransition(.symbolEffect(.replace)) }
                     .buttonBorderShape(.circle).accessibilityLabel(plain ? "Pause" : "Play")
                 Spacer(minLength: 0)
-                Button("End Here") { b = max(at, 0.5); if a > b - 0.5 { a = 0 } }.disabled(at < 0.5)
+                Button("End Here", systemImage: "arrow.left.to.line") { b = max(at, 0.5); if a > b - 0.5 { a = 0 } }.disabled(at < 0.5)
             }.buttonStyle(.glass)
             Text("\(clock(at)) / \(clock(song.duration))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).padding(.top, -14)
             HStack { step("Start", $a, 0...max(0, b - 0.5)); Spacer(); step("End", $b, min(song.duration, a + 0.5)...max(song.duration, 0.1)) }

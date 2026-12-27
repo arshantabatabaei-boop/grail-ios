@@ -32,7 +32,7 @@ struct FindView: View {
             .background { Backdrop(url: Player.shared.item?.preview == true ? nil : Player.shared.item?.cover, dim: 0.55) }
             .overlay {
                 if busy, scope == 0 ? videos.isEmpty : lists.isEmpty { ProgressView() }
-                else if let error { ContentUnavailableView { Label("Can't Search", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: { Button("Try Again") { Task { await search() } }; if Net.down != nil { SettingsButton() } } }
+                else if let error { ContentUnavailableView { Label("Can't Search", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: { Button("Try Again", systemImage: "arrow.clockwise") { Task { await search() } }; if Net.down != nil { SettingsButton() } } }
                 else if query.isEmpty, !you.videos.isEmpty { EmptyView() }
                 else if query.isEmpty, you.busy { ProgressView() }
                 else if query.isEmpty {
@@ -114,7 +114,7 @@ struct PlaylistView: View {
                 else if songs.isEmpty { ContentUnavailableView("Can't Open Playlist", systemImage: "music.note.list", description: Text(error.isEmpty ? "It may be private or empty." : error)) }
             }
             .navigationTitle(list.title).navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Add All") { ask = true }.disabled(songs.isEmpty) }
+            .toolbar { Button("Add All", systemImage: "plus") { ask = true }.disabled(songs.isEmpty) }
             .confirmationDialog("Add \(songs.count) songs?", isPresented: $ask, titleVisibility: .visible) { Button("Add All") { Library.shared.add(songs) } }
             .task { do { songs = try await Tube.songs(in: list.id) } catch { self.error = error.localizedDescription }; state = "" }
     }

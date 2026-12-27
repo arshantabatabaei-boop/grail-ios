@@ -74,13 +74,13 @@ struct SongsView: View {
     @ViewBuilder private func empty(_ list: [Song]) -> some View {
         if lib.songs.isEmpty, lib.jobs.isEmpty {
             if lib.reading { ProgressView("Reading your songs") } else {
-                ContentUnavailableView { Label("No Songs", systemImage: "music.note") } description: { Text("Songs you add show up here and in Spotify's local files.") } actions: { Button("Find on YouTube") { tab = 1 }.buttonStyle(.glassProminent) }
+                ContentUnavailableView { Label("No Songs", systemImage: "music.note") } description: { Text("Songs you add show up here and in Spotify's local files.") } actions: { Button("Find on YouTube", systemImage: "magnifyingglass") { tab = 1 }.buttonStyle(.glassProminent) }
             }
         } else if list.isEmpty, !query.isEmpty { ContentUnavailableView.search(text: query) }
     }
     private var menu: some View {
         Menu("More", systemImage: "ellipsis") {
-            Picker("Sort By", selection: $sort) { Text("Title").tag("title"); Text("Artist").tag("artist"); Text("Recently Added").tag("added") }
+            Picker("Sort By", selection: $sort) { Label("Title", systemImage: "textformat").tag("title"); Label("Artist", systemImage: "music.mic").tag("artist"); Label("Recently Added", systemImage: "clock").tag("added") }
             Divider()
             Button("Clean Up Names", systemImage: "sparkles") { clean = true }.disabled(lib.songs.isEmpty)
             Button("Change Folder", systemImage: "folder") { pick = true }

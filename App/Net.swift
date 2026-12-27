@@ -102,7 +102,7 @@ enum Net {
 
 struct SettingsButton: View {
     @Environment(\.openURL) private var open
-    var body: some View { Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { open(u) } } }
+    var body: some View { Button("Open Settings", systemImage: "gear") { if let u = URL(string: UIApplication.openSettingsURLString) { open(u) } } }
 }
 
 /// The hidden note in every song file. The Mac app reads and writes the same one, so each knows the other's edits.
