@@ -95,14 +95,16 @@ struct CheckSheet: View {
                 } catch { say(ext + " note", false, "\(error)") }
             }
         }
-        say("bass starts off", Bass.shared.amount == 0, "\(Bass.shared.amount)")
+        say("boosts start off", Bass.shared.amount == 0 && Bass.shared.loud == 0, "\(Bass.shared.amount) \(Bass.shared.loud)")
         // Full bass on a real song: it must still play, and never go over the top.
         for ext in ["mp3", "m4a"] {
             guard let u = lib.songs.first(where: { $0.file.hasSuffix(ext) }).flatMap({ lib.url($0) }) else { continue }
             let a = AVURLAsset(url: u)
             guard let t = try? await a.loadTracks(withMediaType: .audio).first else { say("bass " + ext, false, "no track"); continue }
-            func peak(_ v: Float) -> Float {
-                Bass.shared.amount = v
+            var power: Float = 0
+            func peak(_ v: Float, _ l: Float = 0) -> Float {
+                Bass.shared.amount = v; Bass.shared.loud = l; power = 0
+                var count: Float = 0
                 guard let r = try? AVAssetReader(asset: a) else { return -1 }
                 let o = AVAssetReaderAudioMixOutput(audioTracks: [t], audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
                 guard let m = Bass.mix(t) else { return -2 }
@@ -112,23 +114,25 @@ struct CheckSheet: View {
                     var x = [Float](repeating: 0, count: CMBlockBufferGetDataLength(k) / 4)
                     let n = x.count * 4
                     x.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(k, atOffset: 0, dataLength: n, destination: $0.baseAddress!) }
-                    top = max(top, x.map(abs).max() ?? 0)
+                    top = max(top, x.map(abs).max() ?? 0); power += x.reduce(0) { $0 + $1 * $1 }; count += Float(x.count)
                 }
+                power = (power / max(count, 1)).squareRoot()
                 return top
             }
-            let off = peak(0), full = peak(1)
-            Bass.shared.amount = 0
+            let off = peak(0), usual = power, full = peak(1), high = peak(0, 1), much = power, both = peak(1, 1)
+            Bass.shared.amount = 0; Bass.shared.loud = 0
+            say("volume " + ext, much > usual * 2 && high < 1 && both < 1, "level \(usual) to \(much), peak \(high), with bass \(both)")
             say("bass " + ext, off > 0.05 && full > off * 1.02 && full < 1, "peak \(off) to \(full)")
         }
         // The real player with full bass on: it has to keep moving.
         if let s = lib.songs.first(where: { $0.duration > 15 }) {
-            Bass.shared.amount = 1
+            Bass.shared.amount = 1; Bass.shared.loud = 1
             Player.shared.play(s, in: lib.songs)
             try? await Task.sleep(for: .seconds(4))
             let one = Player.shared.time
             Player.shared.seek(12); try? await Task.sleep(for: .seconds(2))
             say("plays with bass", one > 1.5 && Player.shared.time > 12.8, "\(one) then \(Player.shared.time)")
-            Player.shared.stop(); Bass.shared.amount = 0
+            Player.shared.stop(); Bass.shared.amount = 0; Bass.shared.loud = 0
         }
         await ForYou.shared.load(again: true)
         say("for you", ForYou.shared.videos.count > 8, "\(ForYou.shared.videos.count) songs \(ForYou.shared.error ?? "")")

@@ -109,7 +109,7 @@ struct NowPlaying: View {
                         Spacer(); PlayButton(size: 46).frame(width: 72, height: 72); Spacer()
                         Button { player.skip(1) } label: { Image(systemName: "forward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Next")
                     }.buttonStyle(.plain).padding(.horizontal, 18)
-                    HStack(spacing: 14) { BassBar(); Route().frame(width: 44, height: 44).accessibilityLabel("AirPlay") }
+                    HStack(spacing: 12) { BoostButton(kind: .bass); BoostButton(kind: .volume); Spacer(minLength: 0); Route().frame(width: 44, height: 44).accessibilityLabel("AirPlay") }
                 }.padding(.horizontal, 30)
                 Spacer(minLength: 8)
             }.frame(width: g.size.width)
@@ -119,9 +119,38 @@ struct NowPlaying: View {
         .sheet(item: $edit) { EditView(song: $0) }
     }
 }
-/// Slides like the volume in Control Center: grab it anywhere, it follows your finger.
-struct BassBar: View {
-    @State private var amount = Double(Bass.shared.amount)
+enum Boost: String {
+    case bass = "Bass", volume = "Volume"
+    var icon: String { self == .bass ? "hifispeaker.fill" : "speaker.wave.3.fill" }
+    var value: Double {
+        get { Double(self == .bass ? Bass.shared.amount : Bass.shared.loud) }
+        nonmutating set { if self == .bass { Bass.shared.amount = Float(newValue) } else { Bass.shared.loud = Float(newValue) } }
+    }
+}
+/// A button that pops up its slider. It turns purple while the boost is on.
+struct BoostButton: View {
+    let kind: Boost
+    @State private var amount = 0.0
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            Label(kind.rawValue, systemImage: kind.icon).font(.subheadline.weight(.semibold)).foregroundStyle(amount > 0 ? Color.grape : .white).padding(.horizontal, 4).frame(height: 30)
+        }
+        .buttonStyle(.glass).buttonBorderShape(.capsule).fixedSize()
+        .accessibilityLabel(kind.rawValue + " boost").accessibilityValue(amount > 0 ? "\(Int((amount * 100).rounded())) percent" : "Off")
+        .popover(isPresented: $open, arrowEdge: .bottom) { BoostBar(kind: kind, amount: $amount).frame(width: 290).padding(16).presentationCompactAdaptation(.popover) }
+        .onAppear {
+            amount = kind.value
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "pop") == kind.rawValue { amount = 0.6; Task { try? await Task.sleep(for: .seconds(1)); open = true } }
+            #endif
+        }
+    }
+}
+/// Slides like the volume in Control Center: grab it anywhere, it follows your finger. At 0 the song is untouched.
+struct BoostBar: View {
+    let kind: Boost
+    @Binding var amount: Double
     @State private var from: Double?
     @State private var wide: CGFloat = 1
     var body: some View {
@@ -130,27 +159,27 @@ struct BassBar: View {
             Capsule().fill(.white.opacity(0.12))
             Rectangle().fill(LinearGradient(colors: [Color.grape.opacity(0.55), Color.grape.opacity(0.85)], startPoint: .leading, endPoint: .trailing)).frame(width: wide * amount)
             HStack {
-                Label("Bass", systemImage: "speaker.wave.3.fill").labelStyle(.titleAndIcon)
+                Label(kind.rawValue, systemImage: kind.icon).labelStyle(.titleAndIcon)
                 Spacer()
                 Text(amount < 0.005 ? "Off" : amount > 0.995 ? "Max" : "\(Int((amount * 100).rounded()))%").monospacedDigit().contentTransition(.numericText())
-            }.font(.subheadline.weight(.semibold)).padding(.horizontal, 16).shadow(color: .black.opacity(0.35), radius: 2)
+            }.font(.body.weight(.semibold)).padding(.horizontal, 18).shadow(color: .black.opacity(0.35), radius: 2)
         }
-        .clipShape(.capsule).frame(height: held ? 52 : 44).frame(height: 52)
-        .scaleEffect(x: held ? 1.02 : 1)
+        .clipShape(.capsule).frame(height: held ? 60 : 52).frame(height: 60)
         .animation(.spring(response: 0.28, dampingFraction: 0.75), value: held)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = max(1, $0) }
         .contentShape(.rect)
         .gesture(DragGesture(minimumDistance: 0).onChanged { v in
             let start = from ?? amount
             from = start
-            amount = min(max(start + v.translation.width / wide, 0), 1)
-            Bass.shared.amount = Float(amount)
-        }.onEnded { _ in from = nil; if amount < 0.02 { amount = 0; Bass.shared.amount = 0 }; Bass.shared.keep() })
+            set(start + v.translation.width / wide)
+        }.onEnded { _ in from = nil; if amount < 0.02 { set(0) }; Bass.shared.keep() })
+        .onDisappear { Bass.shared.keep() }
         .sensoryFeedback(.selection, trigger: Int(amount * 20))
         .sensoryFeedback(.impact(weight: .heavy), trigger: amount >= 1) { _, n in n }
-        .accessibilityElement().accessibilityLabel("Bass boost").accessibilityValue("\(Int(amount * 100)) percent")
-        .accessibilityAdjustableAction { amount = min(max(amount + ($0 == .increment ? 0.1 : -0.1), 0), 1); Bass.shared.amount = Float(amount); Bass.shared.keep() }
+        .accessibilityElement().accessibilityLabel(kind.rawValue + " boost").accessibilityValue("\(Int(amount * 100)) percent")
+        .accessibilityAdjustableAction { set(amount + ($0 == .increment ? 0.1 : -0.1)); Bass.shared.keep() }
     }
+    private func set(_ v: Double) { amount = min(max(v, 0), 1); kind.value = amount }
 }
 struct Scrubber: View {
     @State private var player = Player.shared

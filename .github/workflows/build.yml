@@ -49,6 +49,7 @@ jobs:
           xcrun simctl launch $ID $A -check songs; sleep 12; shot songs
           xcrun simctl launch $ID $A -check mini; sleep 10; shot mini
           xcrun simctl launch $ID $A -check play; sleep 12; shot play
+          for p in Bass Volume; do xcrun simctl launch $ID $A -check play -pop $p; sleep 13; shot pop$p; done
           xcrun simctl launch $ID $A -check find; sleep 7; shot find
           for m in edit cover adjust cut clean search; do xcrun simctl launch $ID $A -check $m; sleep 10; shot $m; done
           else

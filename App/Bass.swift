@@ -7,7 +7,9 @@ final class Bass: @unchecked Sendable {
     static let shared = Bass()
     /// 0 to 1. It starts at 0, which is the song as it is. Written by the slider, read by the audio thread.
     nonisolated(unsafe) var amount: Float = min(1, max(0, UserDefaults.standard.float(forKey: "boost")))
-    func keep() { UserDefaults.standard.set(amount, forKey: "boost") }
+    /// 0 to 1. Volume past what the phone normally gives, for the car. 0 is the song as it is.
+    nonisolated(unsafe) var loud: Float = min(1, max(0, UserDefaults.standard.float(forKey: "loud")))
+    func keep() { UserDefaults.standard.set(amount, forKey: "boost"); UserDefaults.standard.set(loud, forKey: "loud") }
 
     static func attach(to item: AVPlayerItem) async {
         guard let t = try? await item.asset.loadTracks(withMediaType: .audio).first, let m = mix(t) else { return }
@@ -59,7 +61,7 @@ final class Bass: @unchecked Sendable {
     private struct Memory { var a: (Float, Float) = (0, 0), b: (Float, Float) = (0, 0), c: (Float, Float) = (0, 0), d: (Float, Float) = (0, 0) }
 
     final class Engine {
-        private var sr = 44100.0, ok = false, now: Float = 0, lowHeld: Float = 0, allHeld: Float = 0
+        private var sr = 44100.0, ok = false, now: Float = 0, lowHeld: Float = 0, allHeld: Float = 0, loud: Float = 0, loudHeld: Float = 0
         private var split = Biquad.low(260, 44100)
         private var mem = [Memory](repeating: Memory(), count: 8)
         func prepare(_ f: AudioStreamBasicDescription) {
@@ -67,15 +69,15 @@ final class Bass: @unchecked Sendable {
             ok = f.mFormatID == kAudioFormatLinearPCM && f.mFormatFlags & kAudioFormatFlagIsFloat != 0 && f.mBitsPerChannel == 32
             for i in mem.indices { mem[i] = Memory() }
             split = Biquad.low(260, sr)
-            lowHeld = 0; allHeld = 0; now = Bass.shared.amount
+            lowHeld = 0; allHeld = 0; loudHeld = 0; now = Bass.shared.amount; loud = Bass.shared.loud
         }
         func run(_ list: UnsafeMutablePointer<AudioBufferList>, _ frames: CMItemCount) {
-            let bufs = UnsafeMutableAudioBufferListPointer(list), want = Bass.shared.amount
-            guard ok, frames > 0, want > 0.001 || now > 0.001 else { return }
+            let bufs = UnsafeMutableAudioBufferListPointer(list), want = Bass.shared.amount, wantLoud = Bass.shared.loud
+            guard ok, frames > 0, want > 0.001 || now > 0.001 || wantLoud > 0.001 || loud > 0.001 else { return }
             // Every channel as a start and a stride, whether they come mixed together or apart.
             var ch: [(UnsafeMutablePointer<Float>, Int)] = []
             for b in bufs { guard let p = b.mData?.assumingMemoryBound(to: Float.self) else { continue }; for k in 0..<Int(b.mNumberChannels) where ch.count < 8 { ch.append((p + k, Int(b.mNumberChannels))) } }
-            let split = split, lowBack = Float(exp(-1 / (0.09 * sr))), allBack = Float(exp(-1 / (0.12 * sr)))
+            let split = split, lowBack = Float(exp(-1 / (0.09 * sr))), allBack = Float(exp(-1 / (0.12 * sr))), loudBack = Float(exp(-1 / (0.05 * sr)))
             typealias Eight = (Float, Float, Float, Float, Float, Float, Float, Float)
             var full: Eight = (0, 0, 0, 0, 0, 0, 0, 0), deep = full
             var i = 0
@@ -83,6 +85,10 @@ final class Bass: @unchecked Sendable {
                 let end = min(i + 64, frames)
                 now += (want - now) * 0.06
                 if abs(want - now) < 0.0005 { now = want }
+                loud += (wantLoud - loud) * 0.06
+                if abs(wantLoud - loud) < 0.0005 { loud = wantLoud }
+                // Up to 18 dB more. The peaks are held and rounded off, so quiet and loud parts both come up without crackling.
+                let push = Float(pow(10, Double(loud) * 18 / 20)), loudIn = min(1, loud * 12), room: Float = 1.5, roof = 0.97 / tanh(room)
                 // Half way is already heavy. The punch around 150 Hz is what small speakers can play.
                 let d = 1 - pow(1 - Double(now), 1.7), punch = Biquad.bell(150, d * 11, 0.8, sr), shelf = Biquad.shelf(120, d * 26, sr), bell = Biquad.bell(55, d * 10, 0.7, sr), rest = Float(pow(10, -d * d * 10 / 20)), k = Float(0.3 + d * 2.4), fat = 0.93 / tanh(k), mixIn = min(1, now * 12)
                 while i < end {
@@ -101,7 +107,11 @@ final class Bass: @unchecked Sendable {
                         for c in ch.indices { Y[c] = (Y[c] - L[c]) * rest + tanh(L[c] * g * k) * fat; peak = max(peak, abs(Y[c])) }
                         allHeld = max(peak, allHeld * allBack)
                         let h: Float = allHeld > 0.97 ? 0.97 / allHeld : 1
-                        for c in ch.indices { let p = ch[c].0 + i * ch[c].1; p.pointee += (Y[c] * h - p.pointee) * mixIn }
+                        var most: Float = 0
+                        for c in ch.indices { let x = (ch[c].0 + i * ch[c].1).pointee; Y[c] = x + (Y[c] * h - x) * mixIn; most = max(most, abs(Y[c]) * push) }
+                        loudHeld = max(most, loudHeld * loudBack)
+                        let q: Float = loudHeld > room ? room / loudHeld : 1
+                        for c in ch.indices { (ch[c].0 + i * ch[c].1).pointee = Y[c] + (tanh(Y[c] * push * q) * roof - Y[c]) * loudIn }
                     } }
                     i += 1
                 }
