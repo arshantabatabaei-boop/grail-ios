@@ -8,7 +8,9 @@ struct Sound: Codable, Equatable {
     var off: Bool? = nil
     func same(_ o: Sound) -> Bool { func n(_ a: Double?, _ b: Double?) -> Bool { abs((a ?? 0) - (b ?? 0)) < 0.004 }; return n(bass, o.bass) && n(loud, o.loud) && n(speed ?? 0.5, o.speed ?? 0.5) && n(verb, o.verb) }
     var text: String {
-        [(Boost.bass, bass ?? 0), (.volume, loud ?? 0), (.speed, speed ?? 0.5), (.reverb, verb ?? 0)].filter { abs($0.1 - $0.0.rest) > 0.004 }.map { "\($0.0.rawValue) \($0.0.text($0.1))" }.joined(separator: ", ")
+        let all: [(kind: Boost, value: Double)] = [(.bass, bass ?? 0), (.volume, loud ?? 0), (.speed, speed ?? 0.5), (.reverb, verb ?? 0)]
+        let on = all.filter { abs($0.value - $0.kind.rest) > 0.004 }
+        return on.map { $0.kind.rawValue + " " + $0.kind.text($0.value) }.joined(separator: ", ")
     }
 }
 @MainActor @Observable final class Sounds {

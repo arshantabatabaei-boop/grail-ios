@@ -20,7 +20,11 @@ import SwiftUI
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var fetching = false  // YouTube is still answering, so there is nothing to play yet
     @ObservationIgnored private var broke: Any?
-    @ObservationIgnored private var clip = false, stuck = false, clipEnds = Double.infinity, full: URL?, failed: Error?
+    @ObservationIgnored private var clip = false
+    @ObservationIgnored private var stuck = false
+    @ObservationIgnored private var clipEnds = Double.infinity
+    @ObservationIgnored private var full: URL?
+    @ObservationIgnored private var failed: Error?
     @ObservationIgnored private let av = AVPlayer()
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var load: Task<Void, Never>?
