@@ -1,0 +1,49 @@
+#if DEBUG
+import SwiftUI
+
+/// Simulator checks on made-up songs. Not in the real app.
+@MainActor enum Check {
+    static func run(tab: Binding<Int>, open: Binding<Bool>) async {
+        let d = UserDefaults.standard, lib = Library.shared, docs = URL.documentsDirectory
+        guard let mode = d.string(forKey: "check") else { return }
+        let demo = docs.appending(path: "Demo")
+        lib.connect(demo)
+        for _ in 0..<100 { try? await Task.sleep(for: .milliseconds(200)); if !lib.reading, !lib.songs.isEmpty { break } }
+        if mode == "find" { tab.wrappedValue = 1; return }
+        if mode == "play" || mode == "mini" { if let s = lib.songs.first(where: { $0.cover }) { Player.shared.play(s, in: lib.songs) }; if mode == "play" { try? await Task.sleep(for: .seconds(1)); open.wrappedValue = true }; return }
+        guard mode == "test" else { return }
+        var log: [String] = []
+        func say(_ n: String, _ ok: Bool, _ x: String = "") { log.append("\(ok ? "PASS" : "FAIL") \(n) \(x)"); try? log.joined(separator: "\n").write(to: docs.appending(path: "result.txt"), atomically: true, encoding: .utf8) }
+        func disk() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: demo.path)) ?? []).sorted() }
+        say("read", lib.songs.count == disk().filter { !$0.hasSuffix("txt") }.count, "\(lib.songs.count) songs")
+        for ext in ["mp3", "m4a"] {
+            guard var s = lib.songs.first(where: { $0.file.hasSuffix(ext) }) else { say(ext, false, "missing"); continue }
+            let id = s.id, first = s.file, secs = s.duration
+            do {
+                try await lib.save(s, .init(title: "New ’Name’", artist: "Someone"))
+                s = lib.songs.first { $0.id == id }!
+                var t = await Tagger.read(demo.appending(path: s.file))
+                say(ext + " rename", t.title == "New ’Name’" && t.artist == "Someone" && s.file != first && !disk().contains(first) && abs(t.duration - secs) < 0.2, s.file)
+                let second = s.file
+                try await lib.save(s, .init(title: "New ’Name’", artist: "Someone"))
+                s = lib.songs.first { $0.id == id }!
+                say(ext + " fresh file name", s.file != second && s.file != first && disk().filter { $0 == s.file }.count == 1, s.file)
+                try await lib.save(s, .init(title: Song.last + "Cut", artist: "X", keep: [0...4, 8...secs]))
+                s = lib.songs.first { $0.id == id }!; t = await Tagger.read(demo.appending(path: s.file))
+                say(ext + " cut", abs(t.duration - (secs - 4)) < 0.2 && t.title == Song.last + "Cut" && s.atBottom, "\(secs) to \(t.duration)")
+                try await lib.save(s, .init(title: "Back", artist: "X", original: true))
+                s = lib.songs.first { $0.id == id }!; t = await Tagger.read(demo.appending(path: s.file))
+                say(ext + " original back", abs(t.duration - secs) < 0.2, "\(t.duration)")
+                await lib.delete(s)
+                say(ext + " delete", !disk().contains(s.file) && FileManager.default.fileExists(atPath: Library.originals.appending(path: s.kept).path))
+            } catch { say(ext, false, "\(error)") }
+        }
+        say("no half files", !disk().contains { $0.contains("grailpart") })
+        let v = Video(id: "TmhYz3YKIJ8", title: "", channel: "", length: ""), n = lib.songs.count
+        lib.add([v])
+        for _ in 0..<240 { try? await Task.sleep(for: .milliseconds(500)); if lib.jobs.isEmpty || lib.jobs.contains(where: { $0.error != nil }) { break } }
+        say("youtube", lib.songs.count == n + 1, lib.jobs.first?.error ?? lib.songs.last.map { "\($0.title) | \($0.artist) | \($0.duration) | cover \($0.cover)" } ?? "")
+        log.append("DONE"); try? log.joined(separator: "\n").write(to: docs.appending(path: "result.txt"), atomically: true, encoding: .utf8)
+    }
+}
+#endif

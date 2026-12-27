@@ -1,0 +1,124 @@
+import AVFoundation
+import MediaPlayer
+import SwiftUI
+
+@MainActor @Observable final class Player {
+    static let shared = Player()
+    struct Item: Equatable { var id: String, title: String, artist: String, cover: URL?, preview = false }
+    private(set) var item: Item?
+    private(set) var playing = false
+    private(set) var loading = false
+    private(set) var duration = 0.0
+    var time = 0.0
+    var scrubbing = false
+    @ObservationIgnored private let av = AVPlayer()
+    @ObservationIgnored private var order: [String] = []
+    @ObservationIgnored private var load: Task<Void, Never>?
+    @ObservationIgnored private var bag: [Any] = []
+
+    init() {
+        av.allowsExternalPlayback = false
+        bag.append(av.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { guard let self, !self.scrubbing, self.playing else { return }; self.time = t.seconds }
+        })
+        bag.append(av.observe(\.timeControlStatus) { [weak self] p, _ in
+            let s = p.timeControlStatus
+            Task { @MainActor in guard let self else { return }; self.playing = s != .paused; self.loading = s == .waitingToPlayAtSpecifiedRate; self.tell() }
+        })
+        let n = NotificationCenter.default
+        bag.append(n.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] m in
+            let ended = m.object as? AVPlayerItem
+            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.item?.preview == true { self.stop() } else { self.skip(1, wrap: false) } }
+        })
+        bag.append(n.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] m in
+            let i = m.userInfo
+            guard i?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.ended.rawValue,
+                  AVAudioSession.InterruptionOptions(rawValue: i?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume) else { return }
+            MainActor.assumeIsolated { self?.av.play() }
+        })
+        let c = MPRemoteCommandCenter.shared()
+        c.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.av.play() }; return .success }
+        c.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.av.pause() }; return .success }
+        c.togglePlayPauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.toggle() }; return .success }
+        c.nextTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.skip(1) }; return .success }
+        c.previousTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.back() }; return .success }
+        c.changePlaybackPositionCommand.addTarget { [weak self] e in
+            guard let t = (e as? MPChangePlaybackPositionCommandEvent)?.positionTime else { return .commandFailed }
+            MainActor.assumeIsolated { self?.seek(t) }
+            return .success
+        }
+    }
+    private func start(_ u: URL) {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        av.replaceCurrentItem(with: AVPlayerItem(url: u))
+        av.play()
+    }
+    func play(_ s: Song, in list: [Song]) {
+        if item?.id == s.id { toggle(); return }
+        order = list.map(\.id)
+        go(s)
+    }
+    private func go(_ s: Song) {
+        let l = Library.shared
+        guard let u = l.url(s) else { return }
+        load?.cancel()
+        item = Item(id: s.id, title: s.name, artist: s.artist, cover: l.cover(s))
+        time = 0; duration = s.duration
+        start(u); tell()
+    }
+    func preview(_ v: Video) {
+        if item?.id == v.id { toggle(); return }
+        load?.cancel(); av.pause()
+        order = []; time = 0; duration = 0; loading = true
+        item = Item(id: v.id, title: v.title, artist: "Preview from YouTube", cover: v.thumb, preview: true)
+        load = Task {
+            do {
+                let u = try await Tube.sound(v.id)
+                if Task.isCancelled { return }
+                start(u)
+                if let d = try? await av.currentItem?.asset.load(.duration).seconds, d.isFinite, !Task.isCancelled { duration = d; tell() }
+            } catch { if !Task.isCancelled { Library.shared.alert = error.localizedDescription; stop() } }
+        }
+    }
+    func toggle() { playing ? av.pause() : av.play() }
+    func pause() { av.pause() }
+    func stop() { load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); item = nil; loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+    func seek(_ t: Double) { time = t; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in Task { @MainActor in self?.tell() } } }
+    func back() { if time > 3 { seek(0) } else { skip(-1) } }
+    func skip(_ n: Int, wrap: Bool = true) {
+        let l = Library.shared.songs
+        guard let id = item?.id, let i = order.firstIndex(of: id), !order.isEmpty else { return }
+        var k = i
+        for _ in order {
+            k += n
+            if !order.indices.contains(k) { if !wrap { av.pause(); seek(0); return }; k = (k + order.count) % order.count }
+            if let s = l.first(where: { $0.id == order[k] }) { go(s); return }
+        }
+    }
+    /// The song was saved under a new file name: keep playing from the same spot.
+    func moved(_ s: Song) {
+        guard item?.id == s.id, let u = Library.shared.url(s) else { return }
+        let t = min(time, max(0, s.duration - 1)), on = playing
+        item = Item(id: s.id, title: s.name, artist: s.artist, cover: Library.shared.cover(s)); duration = s.duration
+        av.replaceCurrentItem(with: AVPlayerItem(url: u)); seek(t)
+        if on { av.play() }
+        tell()
+    }
+    func gone(_ id: String) { if item?.id == id { stop() } }
+    private func tell() {
+        guard let item else { return }
+        var i: [String: Any] = [MPMediaItemPropertyTitle: item.title, MPMediaItemPropertyArtist: item.artist, MPMediaItemPropertyPlaybackDuration: duration,
+                                MPNowPlayingInfoPropertyElapsedPlaybackTime: av.currentTime().seconds.isFinite ? av.currentTime().seconds : 0, MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0]
+        if let a = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork], shown == item.cover { i[MPMediaItemPropertyArtwork] = a }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = i
+        guard shown != item.cover, let c = item.cover else { return }
+        shown = c
+        Task {
+            guard let im = await PicCache.shared.get(c, 900), self.item?.cover == c else { return }
+            let ui = UIImage(cgImage: im)
+            MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: ui.size) { @Sendable _ in ui }
+        }
+    }
+    @ObservationIgnored private var shown: URL?
+}
