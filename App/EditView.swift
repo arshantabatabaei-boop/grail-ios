@@ -17,6 +17,7 @@ struct EditView: View {
     @State private var saving = false
     @State private var finding = false
     @State private var error: String?
+    @State private var missing: String?
     @State private var ready = false
     @State private var page: String?
     private var full: String { (bottom ? Song.last : "") + title.trimmingCharacters(in: .whitespaces) }
@@ -48,7 +49,7 @@ struct EditView: View {
             }
             .scrollContentBackground(.hidden).background(Color.night.ignoresSafeArea())
             .navigationDestination(item: $page) { p in
-                if p == "cover" { CoverPicker(query: "\(artist) \(title)", art: $art) } else { CropView(source: whole(), art: $art) }
+                if p == "cover" { CoverPicker(query: "\(artist) \(title)", artist: artist, art: $art) } else { CropView(source: whole(), art: $art) }
             }
             .navigationTitle("Edit Song").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -56,6 +57,7 @@ struct EditView: View {
                 ToolbarItem(placement: .confirmationAction) { if saving { ProgressView() } else { Button("Save", role: .confirm) { save() }.disabled(!changed || title.trimmingCharacters(in: .whitespaces).isEmpty) } }
             }
             .alert("Couldn't Save", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} } message: { Text(error ?? "") }
+            .alert("Couldn't Look It Up", isPresented: Binding(get: { missing != nil }, set: { if !$0 { missing = nil } })) { SettingsButton(); Button("OK", role: .cancel) {} } message: { Text(missing ?? "") }
         }
         .interactiveDismissDisabled(saving || changed)
         .onAppear { if !ready { title = song.name; artist = song.artist; bottom = song.atBottom; ready = true } }
@@ -67,7 +69,7 @@ struct EditView: View {
         Task {
             let g = artist.isEmpty ? Names.split(title) : (title: title, artist: artist)
             let r = await Names.real(g.title, g.artist, raw: title) { try await Tube.search($0).prefix(12).map { ($0.title, $0.channel) } }
-            if !r.title.isEmpty { title = r.title; artist = r.artist }
+            if !r.sure, let d = Net.down { missing = d } else if !r.title.isEmpty { title = r.title; artist = r.artist }
             finding = false
         }
     }
@@ -84,6 +86,7 @@ struct EditView: View {
 
 struct CoverPicker: View {
     @State var query: String
+    var artist = ""
     @Binding var art: Art?
     @Environment(\.dismiss) private var dismiss
     @State private var found: [Found] = []
@@ -91,25 +94,41 @@ struct CoverPicker: View {
     @State private var taking: String?
     @State private var photo: PhotosPickerItem?
     @State private var bad = false
+    @State private var pin = Pin.shared
+    @State private var login = false
+    @State private var first: String?
     var body: some View {
         ScrollView {
+            if !pin.on { Button("Connect Pinterest", systemImage: "pin") { login = true }.buttonStyle(.glass).padding(.top, 12) }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                 ForEach(found) { f in
                     Button { take(f) } label: { Cover(url: f.thumb, radius: 10, px: 320).overlay { if taking == f.id { ZStack { Color.black.opacity(0.5); ProgressView().tint(.white) }.clipShape(.rect(cornerRadius: 10, style: .continuous)) } } }
+                        .overlay(alignment: .bottomLeading) { if f.group == "Saved" { Text("Saved").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3).background(.black.opacity(0.65), in: .capsule).padding(6) } }
                         .buttonStyle(.plain).disabled(taking != nil).accessibilityLabel(f.label)
                 }
             }.padding(16)
         }
         .background(Color.night.ignoresSafeArea())
-        .overlay { if busy, found.isEmpty { ProgressView() } else if found.isEmpty { ContentUnavailableView.search(text: query) } }
+        .overlay { if busy, found.isEmpty { ProgressView() } else if found.isEmpty { if let d = Net.down { ContentUnavailableView { Label("Can't Search", systemImage: "wifi.exclamationmark") } description: { Text(d) } actions: { SettingsButton() } } else { ContentUnavailableView.search(text: query) } } }
         .navigationTitle("Cover").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Song, album or artist")
-        .toolbar { PhotosPicker(selection: $photo, matching: .images) { Label("Photos", systemImage: "photo.on.rectangle") } }
-        .task(id: query) {
+        .toolbar {
+            PhotosPicker(selection: $photo, matching: .images) { Label("Photos", systemImage: "photo.on.rectangle") }
+            if pin.on { Menu("More", systemImage: "ellipsis") { Button("Disconnect Pinterest", systemImage: "pin.slash", role: .destructive) { Task { await pin.leave() } } } }
+        }
+        .sheet(isPresented: $login) { PinLogin() }
+        .task(id: "\(pin.on)|\(query)") {
+            if first == nil { first = query; await pin.check() }
             busy = true
             try? await Task.sleep(for: .milliseconds(350)); if Task.isCancelled { return }
+            // Pinterest knows people and moods, not the names of leaks.
+            async let pins = pin.find(query == first && !artist.isEmpty ? [query, "\(artist) aesthetic"] : [query])
             let r = await CoverSearch.find(query); if Task.isCancelled { return }
-            found = r; busy = false
+            found = r
+            let p = await pins; if Task.isCancelled { return }
+            var mix: [Found] = Array(r.prefix(1))
+            for i in 0..<max(p.count, r.count) { if i < p.count { mix.append(p[i]) }; if i + 1 < r.count { mix.append(r[i + 1]) } }
+            found = Tube.unique(mix); busy = false
         }
         .onChange(of: photo) { _, p in
             guard let p else { return }

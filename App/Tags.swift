@@ -6,15 +6,17 @@ struct Tags {
     var artist = ""
     var cover: Data?
     var duration = 0.0
+    var note: Note?
 }
 
 enum Tagger {
     static func read(_ url: URL) async -> Tags {
         var t = url.pathExtension.lowercased() == "mp3" ? ID3.read(url) : Tags()
         let a = AVURLAsset(url: url)
-        if let (d, m) = try? await a.load(.duration, .commonMetadata) {
+        if let (d, m) = try? await a.load(.duration, .metadata) {
             t.duration = d.seconds.isFinite ? d.seconds : 0
             for i in m {
+                if i.identifier == .iTunesMetadataUserComment, t.note == nil, let c = try? await i.load(.stringValue) { t.note = Note(c) }
                 switch i.commonKey {
                 case .commonKeyTitle where t.title.isEmpty: t.title = (try? await i.load(.stringValue)) ?? ""
                 case .commonKeyArtist where t.artist.isEmpty: t.artist = (try? await i.load(.stringValue)) ?? ""
@@ -42,6 +44,7 @@ enum Tagger {
         }
         // Album = title, so Spotify never groups unrelated songs under one shared cover.
         e.metadata = [item(.iTunesMetadataSongName, t.title as NSString), item(.iTunesMetadataArtist, t.artist as NSString), item(.iTunesMetadataAlbum, t.title as NSString)]
+            + (t.note.map { [item(.iTunesMetadataUserComment, $0.text as NSString)] } ?? [])
             + (t.cover.map { [item(.iTunesMetadataCoverArt, $0 as NSData, kCMMetadataBaseDataType_JPEG as String)] } ?? [])
         e.outputURL = dst
         e.outputFileType = .m4a
@@ -101,18 +104,27 @@ enum ID3 {
         else { while i < b.count, b[i] != 0 { i += 1 }; i += 1 }
         return i < b.count ? Data(b[i...]) : nil
     }
+    /// Grail's own note, in a frame named GRAIL.
+    static func own(_ d: Data) -> Note? {
+        guard let e = d.first else { return nil }
+        let r = d.dropFirst(), s = e == 1 ? String(data: r, encoding: .utf16) : e == 2 ? String(data: r, encoding: .utf16BigEndian) : e == 3 ? String(data: r, encoding: .utf8) : String(data: r, encoding: .isoLatin1)
+        let p = (s ?? "").components(separatedBy: "\0")
+        return p.count > 1 && p[0] == "GRAIL" ? Note(p[1].trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}"))) : nil
+    }
     static func read(_ url: URL) -> Tags {
         var t = Tags()
         for (id, d) in frames(header(url)).list {
             if id == "TIT2" { t.title = text(d) } else if id == "TPE1" { t.artist = text(d) } else if id == "APIC", t.cover == nil { t.cover = picture(d) }
+            else if id == "TXXX", let n = own(d) { t.note = n }
         }
         return t
     }
     static func write(_ src: URL, _ dst: URL, _ t: Tags) throws {
         let old = frames(header(src))
         func words(_ s: String) -> Data { Data([1, 0xFF, 0xFE]) + s.data(using: .utf16LittleEndian)! }
-        var list = old.version == 3 ? old.list.filter { !["TIT2", "TPE1", "TALB", "APIC"].contains($0.0) } : []
+        var list = old.version == 3 ? old.list.filter { !["TIT2", "TPE1", "TALB", "APIC"].contains($0.0) && !($0.0 == "TXXX" && own($0.1) != nil) } : []
         list += [("TIT2", words(t.title)), ("TPE1", words(t.artist)), ("TALB", words(t.title))]
+        if let n = t.note { list.append(("TXXX", Data([0]) + Data("GRAIL\0\(n.text)".utf8))) }
         if let c = t.cover { list.append(("APIC", Data([0]) + Data((c.first == 0x89 ? "image/png" : "image/jpeg").utf8) + Data([0, 3, 0]) + c)) }
         var body = Data()
         for (id, d) in list {

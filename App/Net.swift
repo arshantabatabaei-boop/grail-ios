@@ -1,4 +1,7 @@
+import CryptoKit
 import Foundation
+import Network
+import SwiftUI
 
 struct Friendly: LocalizedError { let text: String; init(_ t: String) { text = t }; var errorDescription: String? { text } }
 
@@ -31,9 +34,41 @@ enum Net {
         c.urlCache = URLCache(memoryCapacity: 8 << 20, diskCapacity: 80 << 20)
         return URLSession(configuration: c)
     }()
+    /// Why the last request never got through, or nil once one does. The screens show it instead of an empty list.
+    nonisolated(unsafe) private(set) static var down: String?
+    private static let watch: NWPathMonitor = { let m = NWPathMonitor(); m.start(queue: .global(qos: .utility)); return m }()
+    static func begin() { _ = watch }
+
+    static func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse?) {
+        do {
+            let (d, a) = try await session.data(for: r)
+            down = nil
+            return (d, a as? HTTPURLResponse)
+        } catch let e as URLError where e.code != .cancelled {
+            let t = explain(e, r.url?.host() ?? "")
+            down = t
+            throw Friendly(t)
+        }
+    }
+    static func explain(_ e: URLError, _ host: String) -> String {
+        let p = watch.currentPath, code = "(\(host), error \(e.code.rawValue))"
+        if p.status != .satisfied {
+            switch p.unsatisfiedReason {
+            case .cellularDenied: return "Mobile data is turned off for Grail. Turn it on in Settings, under Apps > Grail. \(code)"
+            case .wifiDenied: return "Your iPhone is not letting Grail use Wi-Fi. Allow it in Settings, under Apps > Grail > Wireless Data. \(code)"
+            default: break
+            }
+        }
+        switch e.code {
+        case .notConnectedToInternet, .dataNotAllowed: return "Your iPhone says Grail has no internet. Check Settings, under Apps > Grail. \(code)"
+        case .timedOut: return "The answer took too long. Try again. \(code)"
+        case .networkConnectionLost: return "The connection dropped. Try again. \(code)"
+        default: return "\(e.localizedDescription) \(code)"
+        }
+    }
     static func data(_ url: URL) async throws -> Data {
-        let (d, r) = try await session.data(from: url)
-        guard (r as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { throw Friendly("That link didn't open.") }
+        let (d, r) = try await send(URLRequest(url: url))
+        guard r?.statusCode ?? 200 < 400 else { throw Friendly("\(url.host() ?? "That site") refused (\(r?.statusCode ?? 0)).") }
         return d
     }
     static func json(_ url: String, _ q: [String: String]) async throws -> JSON {
@@ -47,6 +82,40 @@ enum Net {
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = try JSONSerialization.data(withJSONObject: body)
-        return JSON(try JSONSerialization.jsonObject(with: try await session.data(for: r).0))
+        let (d, a) = try await send(r)
+        guard a?.statusCode ?? 200 < 400 else { throw Friendly("\(r.url?.host() ?? "That site") refused (\(a?.statusCode ?? 0)).") }
+        return JSON(try JSONSerialization.jsonObject(with: d))
+    }
+}
+
+struct SettingsButton: View {
+    @Environment(\.openURL) private var open
+    var body: some View { Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { open(u) } } }
+}
+
+/// The hidden note in every song file. The Mac app reads and writes the same one, so each knows the other's edits.
+struct Note: Equatable {
+    var at = 0
+    var hand = false
+    var cut = false
+    var was: [String] = []
+    static func mark(_ file: String) -> String {
+        Insecure.SHA1.hash(data: Data(file.precomposedStringWithCanonicalMapping.lowercased().utf8)).prefix(5).map { String(format: "%02x", $0) }.joined()
+    }
+    var text: String { "grail1 at=\(at) hand=\(hand ? 1 : 0) cut=\(cut ? 1 : 0) was=\(was.suffix(40).joined(separator: ","))" }
+    init(at: Int = 0, hand: Bool = false, cut: Bool = false, was: [String] = []) { self.at = at; self.hand = hand; self.cut = cut; self.was = was }
+    init?(_ s: String) {
+        let p = s.split(separator: " ").map(String.init)
+        guard p.first == "grail1" else { return nil }
+        for x in p.dropFirst() {
+            let k = x.split(separator: "=", maxSplits: 1).map(String.init), v = k.count > 1 ? k[1] : ""
+            switch k[0] {
+            case "at": at = Int(v) ?? 0
+            case "hand": hand = v == "1"
+            case "cut": cut = v == "1"
+            case "was": was = v.split(separator: ",").map(String.init)
+            default: break
+            }
+        }
     }
 }

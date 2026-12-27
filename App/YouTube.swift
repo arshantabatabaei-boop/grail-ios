@@ -69,11 +69,13 @@ enum Tube {
 
     /// The address of a video's sound. YouTube hands out m4a (AAC), which Spotify plays as it is.
     static func sound(_ id: String) async throws -> URL {
+        why = "no sound found"
         do {
             let s = try await YouTube(videoID: id, methods: [.local]).streams
             if let a = s.filterAudioOnly().filter({ $0.fileExtension == .m4a }).highestAudioBitrateStream() { return a.url }
         } catch is CancellationError { throw CancellationError() } catch { why = "\(error)" }
-        throw Friendly("YouTube wouldn't give this song. Try another upload of it.")
+        if let d = Net.down { throw Friendly(d) }
+        throw Friendly("YouTube wouldn't give this song. Try another upload of it. (\(why.prefix(80)))")
     }
 
     /// In pieces, because YouTube slows down anyone who asks for a whole file at once.
@@ -88,8 +90,8 @@ enum Tube {
             var r = URLRequest(url: url)
             r.setValue("bytes=\(at)-\(at + step - 1)", forHTTPHeaderField: "Range")
             do {
-                let (d, res) = try await Net.session.data(for: r)
-                guard let http = res as? HTTPURLResponse, http.statusCode == 206 || http.statusCode == 200, !d.isEmpty else { throw Friendly("YouTube refused the download. Try again.") }
+                let (d, res) = try await Net.send(r)
+                guard let http = res, http.statusCode == 206 || http.statusCode == 200, !d.isEmpty else { throw Friendly("YouTube refused the download. Try again.") }
                 try h.write(contentsOf: d)
                 at += d.count; tries = 0
                 if http.statusCode == 200 { return }

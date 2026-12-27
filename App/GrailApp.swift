@@ -31,7 +31,8 @@ struct Root: View {
             }
         }
         .alert("Something went wrong", isPresented: Binding(get: { lib.alert != nil }, set: { if !$0 { lib.alert = nil } })) { Button("OK") {} } message: { Text(lib.alert ?? "") }
-        .onChange(of: phase, initial: true) { _, p in if p == .active { Task { await lib.scan() } } }
+        .onChange(of: phase, initial: true) { _, p in if p == .active { Net.begin() } }
+        .task(id: phase) { while phase == .active, !Task.isCancelled { await lib.scan(); try? await Task.sleep(for: .seconds(8)) } }  // the Mac may save songs meanwhile
         #if DEBUG
         .task { await Check.run(tab: $tab, open: $open) }
         .sheet(item: Binding(get: { Check.show.song }, set: { Check.show.song = $0 })) { CheckSheet(song: $0) }

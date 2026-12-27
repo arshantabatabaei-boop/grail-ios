@@ -148,6 +148,7 @@ struct CleanView: View {
     @State private var total = 0
     @State private var busy = true
     @State private var saving = false
+    @State private var problem: String?
     var body: some View {
         NavigationStack {
             List {
@@ -163,7 +164,7 @@ struct CleanView: View {
                     }
                 } footer: { if !ideas.isEmpty { Text("Names you typed yourself are left alone.") } }
             }
-            .overlay { if !busy, ideas.isEmpty { ContentUnavailableView("Names Look Good", systemImage: "checkmark.circle", description: Text("There is nothing to clean up.")) } }
+            .overlay { if let problem, ideas.isEmpty { ContentUnavailableView { Label("Can't Check Names", systemImage: "wifi.exclamationmark") } description: { Text(problem) } actions: { SettingsButton() } } else if !busy, ideas.isEmpty { ContentUnavailableView("Names Look Good", systemImage: "checkmark.circle", description: Text("There is nothing to clean up.")) } }
             .scrollContentBackground(.hidden).background(Color.night.ignoresSafeArea())
             .navigationTitle("Clean Up Names").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -181,6 +182,7 @@ struct CleanView: View {
             if Task.isCancelled { return }
             let g = s.artist.isEmpty ? Names.split(s.name) : (title: s.name, artist: s.artist)
             let r = await Names.real(g.title, g.artist, raw: s.name) { try await Tube.search($0).prefix(12).map { ($0.title, $0.channel) } }
+            if !r.sure, let d = Net.down { problem = d; busy = false; return }
             if !r.title.isEmpty, r.title != s.title || r.artist != s.artist { withAnimation { ideas.append(Idea(song: s, title: r.title, artist: r.artist)) } }
             looked += 1
         }

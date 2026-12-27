@@ -27,7 +27,7 @@ struct FindView: View {
             .background { Backdrop(url: Player.shared.item?.preview == true ? nil : Player.shared.item?.cover, dim: 0.55) }
             .overlay {
                 if busy, scope == 0 ? videos.isEmpty : lists.isEmpty { ProgressView() }
-                else if let error { ContentUnavailableView("Can't Search", systemImage: "wifi.exclamationmark", description: Text(error)) }
+                else if let error { ContentUnavailableView { Label("Can't Search", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: { Button("Try Again") { Task { await search() } }; if Net.down != nil { SettingsButton() } } }
                 else if query.isEmpty {
                     ContentUnavailableView { Label("Find a Song", systemImage: "magnifyingglass") } description: { Text("Search YouTube, or paste a link to a song or playlist.") }
                         actions: { PasteButton(payloadType: String.self) { s in if let t = s.first { Task { @MainActor in query = t } } } }
@@ -57,7 +57,7 @@ struct FindView: View {
             case nil: if scope == 0 { let r = try await Tube.search(q); try Task.checkCancellation(); videos = r } else { let r = try await Tube.playlists(q); try Task.checkCancellation(); lists = r }
             }
             busy = false
-        } catch { if !Task.isCancelled { self.error = "Check your connection and try again."; busy = false } }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription; videos = []; lists = []; busy = false } }
     }
 }
 
@@ -94,17 +94,18 @@ struct PlaylistView: View {
     let list: Playlist
     @State private var songs: [Video] = []
     @State private var state = "load"
+    @State private var error = ""
     @State private var ask = false
     var body: some View {
         List { ForEach(songs) { VideoRow(video: $0) }.listRowBackground(Color.clear) }
             .listStyle(.plain).scrollContentBackground(.hidden).background(Color.night.ignoresSafeArea())
             .overlay {
                 if state == "load" { ProgressView() }
-                else if songs.isEmpty { ContentUnavailableView("Can't Open Playlist", systemImage: "music.note.list", description: Text("It may be private or empty.")) }
+                else if songs.isEmpty { ContentUnavailableView("Can't Open Playlist", systemImage: "music.note.list", description: Text(error.isEmpty ? "It may be private or empty." : error)) }
             }
             .navigationTitle(list.title).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Add All") { ask = true }.disabled(songs.isEmpty) }
             .confirmationDialog("Add \(songs.count) songs?", isPresented: $ask, titleVisibility: .visible) { Button("Add All") { Library.shared.add(songs) } }
-            .task { songs = (try? await Tube.songs(in: list.id)) ?? []; state = "" }
+            .task { do { songs = try await Tube.songs(in: list.id) } catch { self.error = error.localizedDescription }; state = "" }
     }
 }
