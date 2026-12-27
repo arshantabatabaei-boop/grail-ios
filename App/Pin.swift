@@ -28,10 +28,13 @@ import WebKit
         await open()
         guard ready, let quiet else { return ([], next) }
         let js = """
-        const why=[];const one=async l=>{const scope=l.scope=='my_pins'?'my_pins':'pins';try{const o={query:l.q,scope,page_size:25};if(l.bm)o.bookmarks=[l.bm];
+        const why=[];const big=p=>p.images?.orig||p.images?.['736x'];
+        const page=async l=>{const scope=l.scope=='my_pins'?'my_pins':'pins',o={query:l.q,scope,page_size:25};if(l.bm)o.bookmarks=[l.bm];
           const r=await fetch('/resource/BaseSearchResource/get/?source_url='+encodeURIComponent('/search/'+scope+'/?q='+l.q)+'&data='+encodeURIComponent(JSON.stringify({options:o,context:{}})),{headers:{'X-Requested-With':'XMLHttpRequest','X-Pinterest-PWS-Handler':'www/search/[scope].js'},signal:AbortSignal.timeout(9000)});
-          if(!r.ok){why.push(scope+' '+r.status);return{l,pins:[]}}const a=(await r.json()).resource_response||{},bm=typeof a.bookmark=='string'&&a.bookmark!='-end-'?a.bookmark:'';
-          return{l:{q:l.q,scope,bm},pins:(a.data?.results||[]).filter(p=>p.type=='pin'&&p.images?.orig?.width>=400).map(p=>({full:p.images.orig.url,thumb:(p.images['474x']||p.images['236x']||p.images.orig).url,r:p.images.orig.width/p.images.orig.height,like:String(p.auto_alt_text||p.seo_alt_text||p.grid_title||p.title||'').slice(0,110),label:String(p.grid_title||p.title||'').slice(0,120),mine:scope=='my_pins'}))}}catch(e){why.push(scope+' '+e);return{l,pins:[]}}};
+          if(!r.ok){why.push(scope+' '+r.status);return{l:{q:l.q,scope,bm:''},pins:[]}}const a=(await r.json()).resource_response||{},bm=typeof a.bookmark=='string'&&a.bookmark!='-end-'?a.bookmark:'';
+          return{l:{q:l.q,scope,bm},pins:(a.data?.results||[]).filter(p=>p.type=='pin'&&big(p)?.width>=400).map(p=>({full:big(p).url,thumb:(p.images['474x']||p.images['236x']||big(p)).url,r:big(p).width/big(p).height,like:String(p.auto_alt_text||p.seo_alt_text||p.grid_title||p.title||'').slice(0,110),label:String(p.grid_title||p.title||'').slice(0,120),mine:scope=='my_pins'}))}};
+        // Phones get only a few pictures per answer, so ask up to four times.
+        const one=async l=>{let pins=[];for(let k=0;k<4&&pins.length<20;k++){try{const r=await page(l);l=r.l;pins=pins.concat(r.pins)}catch(e){why.push(l.scope+' '+e);break}if(!l.bm)break}return{l,pins}};
         const lanes=next.length?next:[...(on?qs.map(q=>({q,scope:'my_pins'})):[]),...qs.map(q=>({q,scope:'pins'}))];
         const all=await Promise.all(lanes.map(one)),seen=new Set,out=[];
         for(const part of[all.filter(x=>x.l.scope=='my_pins'),all.filter(x=>x.l.scope!='my_pins')])for(let i=0;i<30;i++)for(const x of part){const p=x.pins[i];if(p&&!seen.has(p.full)&&p.full.startsWith('https://i.pinimg.com/')&&p.thumb.startsWith('https://i.pinimg.com/')){seen.add(p.full);out.push(p)}}
