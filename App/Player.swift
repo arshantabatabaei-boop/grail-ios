@@ -25,7 +25,7 @@ import SwiftUI
     @ObservationIgnored private var clipEnds = Double.infinity
     @ObservationIgnored private var full: URL?
     @ObservationIgnored private var failed: Error?
-    @ObservationIgnored private let av = AVPlayer()
+    @ObservationIgnored private let av = AVPlayer.silentInTests()
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var load: Task<Void, Never>?
     @ObservationIgnored private var bag: [Any] = []
@@ -202,4 +202,15 @@ import SwiftUI
         }
     }
     @ObservationIgnored private var shown: URL?
+}
+
+extension AVPlayer {
+    /// The simulator plays through the Mac's speakers, so it stays muted there. On a phone this is a normal player.
+    static func silentInTests() -> AVPlayer {
+        let p = AVPlayer()
+        #if targetEnvironment(simulator)
+        p.isMuted = true
+        #endif
+        return p
+    }
 }

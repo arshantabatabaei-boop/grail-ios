@@ -324,7 +324,7 @@ struct CutView: View {
     @State private var remove = true
     @State private var b0 = 0.0
     private var touched: Bool { a != 0 || b != b0 || !remove }
-    @State private var av = AVPlayer()
+    @State private var av = AVPlayer.silentInTests()
     @State private var at = 0.0
     @State private var on = false      // hearing the result, with the cut left out
     @State private var plain = false   // hearing the song as it is
