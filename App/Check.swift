@@ -160,8 +160,9 @@ struct CheckSheet: View {
         }
         // Slowed with reverb: time must pass slower, and the sound must stay under the top.
         if let s = lib.songs.first(where: { $0.duration > 15 }) {
-            Boost.speed.value = 0; Boost.reverb.value = 1
+            // As a person does it: the song plays, then the sliders move.
             Player.shared.play(s, in: lib.songs)
+            Boost.speed.value = 0; Boost.reverb.value = 1
             try? await Task.sleep(for: .seconds(2))
             let a = Player.shared.time; try? await Task.sleep(for: .seconds(5))
             let went = Player.shared.time - a
