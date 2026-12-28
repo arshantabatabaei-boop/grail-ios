@@ -33,7 +33,7 @@ struct CarView: View {
             if ready { VStack(spacing: 10) { BoostBar(kind: .bass, amount: $bass, tall: 66); BoostBar(kind: .volume, amount: $loud, tall: 66) } }
         }
         .buttonStyle(.plain).padding(.horizontal, 24).padding(.bottom, 14)
-        .background { Backdrop(url: player.item?.cover, dim: 0.35) }
+        .background { Backdrop() }
         .sensoryFeedback(.impact(weight: .medium), trigger: player.playing)
         .onChange(of: sounds.turn) { raise() }
         .onAppear {

@@ -123,7 +123,7 @@ struct NowPlaying: View {
                 Spacer(minLength: 8)
             }.frame(width: g.size.width)
         }
-        .background { Backdrop(url: player.item?.cover) }
+        .background { Backdrop() }
         .overlay(alignment: .topLeading) { Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).tint(.white).padding(.leading, 18) }
         .overlay(alignment: .topTrailing) { if player.item?.preview != true { Button("Car Mode", systemImage: "car.fill") { car = true }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).tint(.white).padding(.trailing, 18) } }
         .fullScreenCover(isPresented: $car) { CarView() }

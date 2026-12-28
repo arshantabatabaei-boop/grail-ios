@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Color {
-    static let night = Color(red: 0.027, green: 0.016, blue: 0.047)
+    static let night = Color(red: 0.039, green: 0.027, blue: 0.067)
     static let grape = Color(red: 0.70, green: 0.52, blue: 1.0)
 }
 func clock(_ t: Double) -> String { let s = max(0, Int(t.isFinite ? t : 0)); return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60) }
@@ -66,7 +66,7 @@ struct Welcome: View {
             Spacer()
             Button { pick = true } label: { Label("Choose Folder", systemImage: "folder.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6) }.buttonStyle(.glassProminent)
         }
-        .padding(28).background { Backdrop(url: nil) }
+        .padding(28).background { Backdrop() }
         .folderPicker($pick)
     }
 }

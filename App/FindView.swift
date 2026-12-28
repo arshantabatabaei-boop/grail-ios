@@ -29,7 +29,7 @@ struct FindView: View {
                 }
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
-            .background { Backdrop(url: Player.shared.item?.preview == true ? nil : Player.shared.item?.cover, dim: 0.55) }
+            .background { Backdrop() }
             .overlay {
                 if busy, scope == 0 ? videos.isEmpty : lists.isEmpty { ProgressView() }
                 else if let error { ContentUnavailableView { Label("Can't Search", systemImage: "wifi.exclamationmark") } description: { Text(error) } actions: { Button("Try Again", systemImage: "arrow.clockwise") { Task { await search() } }; if Net.down != nil { SettingsButton() } } }

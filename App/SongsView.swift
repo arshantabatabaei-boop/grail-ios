@@ -31,7 +31,7 @@ struct SongsView: View {
                 songs(list)
             }
             .listStyle(.plain).scrollContentBackground(.hidden)
-            .background { Backdrop(url: player.item?.preview == true ? nil : player.item?.cover, dim: 0.55) }
+            .background { Backdrop() }
             .overlay { empty(list) }
             .navigationTitle("Songs")
             .searchable(text: $query, prompt: "Your songs")
