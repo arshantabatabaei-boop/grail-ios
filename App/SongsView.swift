@@ -13,7 +13,7 @@ struct SongsView: View {
 
     private var shown: [Song] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        let l = q.isEmpty ? lib.songs : lib.songs.filter { "\($0.name) \($0.artist)".localizedStandardContains(q) }
+        let l = q.isEmpty ? lib.songs : lib.songs.filter { "\($0.label) \($0.artist)".localizedStandardContains(q) }
         return l.sorted { a, b in
             if a.atBottom != b.atBottom { return b.atBottom }
             if sort == "added" { return a.added > b.added }
@@ -100,13 +100,13 @@ struct SongRow: View {
                         if on { ZStack { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.black.opacity(0.5)); Image(systemName: "waveform").symbolEffect(.variableColor.iterative, isActive: playing).foregroundStyle(.white) } }
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(song.name).foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        Text(song.label).foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                         Text(song.artist.isEmpty ? "Unknown artist" : song.artist).font(.subheadline).foregroundStyle(.secondary)
                     }.lineLimit(1)
                     Spacer(minLength: 0)
                 }.contentShape(.rect)
             }
-            .buttonStyle(.plain).accessibilityLabel("\(song.name), \(song.artist)").accessibilityAddTraits(on ? .isSelected : [])
+            .buttonStyle(.plain).accessibilityLabel("\(song.label), \(song.artist)").accessibilityAddTraits(on ? .isSelected : [])
             if let sound { Image(systemName: "slider.horizontal.3").font(.footnote).foregroundStyle(.tint).accessibilityLabel("Saved sound: \(sound.text)") }
             Menu {
                 if let sound { Section("Saved sound: " + (sound.text.isEmpty ? "Normal" : sound.text)) { Button("Remove Saved Sound", systemImage: "slider.horizontal.3") { Sounds.shared.remove(song) } } }

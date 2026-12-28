@@ -13,6 +13,20 @@ struct Sound: Codable, Equatable {
         return on.map { $0.kind.rawValue + " " + $0.kind.text($0.value) }.joined(separator: ", ")
     }
 }
+extension Sound {
+    /// What it does to the song's name: one thing goes by its own name, two make it a remix. Same words as the Mac app.
+    var word: String {
+        let s = speed ?? 0.5, pace = s < 0.496 ? "Slowed" : s > 0.504 ? "Sped up" : "", room = (verb ?? 0) > 0.004 ? "Reverb" : ""
+        return pace.isEmpty ? room : room.isEmpty ? pace : "Remix"
+    }
+    /// The word stands behind the name. The name itself is never changed, and a word is never there twice.
+    static func named(_ name: String, _ e: Sound?) -> String {
+        guard let w = e?.word, !w.isEmpty else { return name }
+        for x in ["Slowed", "Sped up", "Reverb", "Remix"] where name.hasSuffix(" (\(x))") { return x == w ? name : name.dropLast(x.count + 2) + "(Remix)" }
+        return name.localizedCaseInsensitiveContains(w) ? name : name + " (\(w))"
+    }
+}
+extension Song { @MainActor var label: String { Sound.named(name, Sounds.shared.of(self)) } }
 @MainActor @Observable final class Sounds {
     static let shared = Sounds()
     struct Book: Codable { var v = 1; var songs: [String: Sound] = [:] }
@@ -36,8 +50,24 @@ struct Sound: Codable, Equatable {
     private func set(_ s: Sound) { Boost.bass.value = s.bass ?? 0; Boost.volume.value = s.loud ?? 0; Boost.speed.value = s.speed ?? 0.5; Boost.reverb.value = s.verb ?? 0; turn += 1 }
     var usesSaved: Bool { on != nil }
 
+    @ObservationIgnored private var soon: (song: Song, wait: Task<Void, Never>)?
+    /// Speed and reverb stay with the song by themselves, a moment after the finger rests.
+    func touched() {
+        guard let i = Player.shared.item, !i.preview, let s = Library.shared.songs.first(where: { $0.id == i.id }) else { return }
+        soon?.wait.cancel()
+        soon = (s, Task { [weak self] in try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { self?.settle() } })
+    }
+    func settle() {
+        guard let s = soon?.song else { return }
+        soon?.wait.cancel(); soon = nil
+        let now = Sounds.now(), base = usual ?? Sound(bass: UserDefaults.standard.double(forKey: "boost"), loud: UserDefaults.standard.double(forKey: "loud"))
+        if now.word.isEmpty, now.same(Sound(bass: base.bass, loud: base.loud)) { if of(s) != nil { remove(s) } } else if of(s)?.same(now) != true { save(s) }
+    }
+
     /// Called when a song starts, and when the Mac saved something new.
     func tune(_ id: String?) {
+        settle()
+        defer { Player.shared.relabel() }
         let e = id.flatMap { i in Library.shared.songs.first { $0.id == i } }.flatMap(of)
         if let e, let id {
             if on?.id == id, on?.at == e.at { return }
@@ -47,6 +77,8 @@ struct Sound: Codable, Equatable {
             on = nil
             if let usual { set(usual) }
             usual = nil
+        } else if id != nil, !Sounds.now().word.isEmpty {  // set during a preview: it belongs to no song
+            Boost.speed.value = 0.5; Boost.reverb.value = 0; turn += 1
         }
     }
     func save(_ s: Song) {
@@ -54,7 +86,7 @@ struct Sound: Codable, Equatable {
         e.at = max(Int(Date().timeIntervalSince1970), old + 1)
         if on == nil { usual = Sound(bass: UserDefaults.standard.double(forKey: "boost"), loud: UserDefaults.standard.double(forKey: "loud"), speed: 0.5, verb: 0) }
         book.songs[Note.mark(s.file)] = e; on = (s.id, e.at); turn += 1
-        store()
+        store(); Player.shared.relabel()
     }
     func remove(_ s: Song) {
         let old = Library.trail(s).compactMap { book.songs[$0]?.at }.max() ?? 0

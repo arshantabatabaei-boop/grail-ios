@@ -198,7 +198,7 @@ struct BoostButton: View {
         }
     }
     private func preset(_ name: String, _ icon: String, _ v: Double, _ r: Double) -> some View {
-        Button { withAnimation(.snappy) { amount = v; verb = r }; Boost.speed.value = v; Boost.reverb.value = r } label: {
+        Button { withAnimation(.snappy) { amount = v; verb = r }; Boost.speed.value = v; Boost.reverb.value = r; Sounds.shared.touched() } label: {
             VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(height: 22); Text(name).font(.caption.weight(.semibold)) }.frame(maxWidth: .infinity).frame(height: 58).background(amount == v && verb == r ? Color.grape.opacity(0.7) : .white.opacity(0.12), in: .rect(cornerRadius: 18, style: .continuous))
         }.buttonStyle(.plain).sensoryFeedback(.selection, trigger: amount == v)
     }
@@ -251,7 +251,7 @@ struct BoostBar: View {
         .accessibilityElement().accessibilityLabel(kind.rawValue + " boost").accessibilityValue("\(Int(amount * 100)) percent")
         .accessibilityAdjustableAction { set(amount + ($0 == .increment ? 0.1 : -0.1)); Bass.shared.keep() }
     }
-    private func set(_ v: Double) { amount = min(max(v, 0), 1); kind.value = amount }
+    private func set(_ v: Double) { amount = min(max(v, 0), 1); kind.value = amount; if kind == .speed || kind == .reverb { Sounds.shared.touched() } }
 }
 struct Scrubber: View {
     @State private var player = Player.shared

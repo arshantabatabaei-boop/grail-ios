@@ -65,6 +65,11 @@ import SwiftUI
     /// Every song goes through the bass control, so dragging it is heard at once.
     private func fresh(_ u: URL) -> AVPlayerItem { let i = AVPlayerItem(url: u); i.audioTimePitchAlgorithm = .varispeed; Task { await Bass.attach(to: i) }; return i }
     /// 0.7 to 1.3. The voice gets deeper or higher with it, like a record.
+    /// The name follows the sound, on the screen and on the lock screen.
+    func relabel() {
+        guard let i = item, !i.preview, let s = Library.shared.songs.first(where: { $0.id == i.id }), i.title != s.label else { return }
+        item?.title = s.label; tell()
+    }
     var speed: Float = 1 { didSet { av.defaultRate = speed; if playing { av.rate = speed; tell() } } }
     /// When the music fades out by itself.
     private(set) var sleepAt: Date?
@@ -93,7 +98,7 @@ import SwiftUI
         let l = Library.shared
         guard let u = l.url(s) else { return }
         load?.cancel(); forget()
-        item = Item(id: s.id, title: s.name, artist: s.artist, cover: l.cover(s))
+        item = Item(id: s.id, title: s.label, artist: s.artist, cover: l.cover(s))
         time = 0; duration = s.duration
         Sounds.shared.tune(s.id)
         start(u); tell()
@@ -181,7 +186,7 @@ import SwiftUI
     func moved(_ s: Song) {
         guard item?.id == s.id, let u = Library.shared.url(s) else { return }
         let t = min(time, max(0, s.duration - 1)), on = playing
-        item = Item(id: s.id, title: s.name, artist: s.artist, cover: Library.shared.cover(s)); duration = s.duration
+        item = Item(id: s.id, title: s.label, artist: s.artist, cover: Library.shared.cover(s)); duration = s.duration
         av.replaceCurrentItem(with: fresh(u)); seek(t)
         if on { av.play() }
         tell()
