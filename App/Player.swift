@@ -70,7 +70,8 @@ import SwiftUI
         guard let i = item, !i.preview, let s = Library.shared.songs.first(where: { $0.id == i.id }), i.title != s.label else { return }
         item?.title = s.label; tell()
     }
-    var speed: Float = 1 { didSet { av.defaultRate = speed; if playing { av.rate = speed; tell() } } }
+    /// Asks the player itself whether it runs: `playing` lags a moment behind a pause.
+    var speed: Float = 1 { didSet { guard speed != oldValue else { return }; av.defaultRate = speed; if av.rate != 0 { av.rate = speed; tell() } } }
     /// The same song again when it ends. Next still goes to the next one.
     var repeats = UserDefaults.standard.bool(forKey: "repeats") { didSet { UserDefaults.standard.set(repeats, forKey: "repeats") } }
     /// When the music fades out by itself.
