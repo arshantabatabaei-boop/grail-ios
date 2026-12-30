@@ -109,10 +109,15 @@ struct NowPlaying: View {
                     }
                     Scrubber()
                     HStack {
+                        Button { player.repeats.toggle() } label: {
+                            Image(systemName: player.repeats ? "repeat.1" : "repeat").font(.system(size: 20, weight: .semibold)).foregroundStyle(player.repeats ? Color.grape : .white.opacity(0.75)).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 60).contentShape(.rect)
+                        }.accessibilityLabel("Repeat this song").accessibilityValue(player.repeats ? "On" : "Off").sensoryFeedback(.selection, trigger: player.repeats).disabled(player.item?.preview == true)
+                        Spacer()
                         Button { player.back() } label: { Image(systemName: "backward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Previous")
                         Spacer(); PlayButton(size: 46).frame(width: 72, height: 72); Spacer()
                         Button { player.skip(1) } label: { Image(systemName: "forward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Next")
-                    }.buttonStyle(.plain).padding(.horizontal, 18)
+                        Spacer(); Color.clear.frame(width: 44, height: 60)  // keeps Play in the middle
+                    }.buttonStyle(.plain).padding(.horizontal, -6)
                     HStack(spacing: 0) {
                         BoostButton(kind: .bass); Spacer(minLength: 0); BoostButton(kind: .volume); Spacer(minLength: 0); BoostButton(kind: .speed); Spacer(minLength: 0)
                         Button { withAnimation(.smooth(duration: 0.35)) { words.toggle() } } label: { ToolFace(name: "Lyrics", icon: "quote.bubble.fill", on: words) }.buttonStyle(.plain)
@@ -198,7 +203,7 @@ struct BoostButton: View {
         }
     }
     private func preset(_ name: String, _ icon: String, _ v: Double, _ r: Double) -> some View {
-        Button { withAnimation(.snappy) { amount = v; verb = r }; Boost.speed.value = v; Boost.reverb.value = r; Sounds.shared.touched() } label: {
+        Button { withAnimation(.snappy) { amount = v; verb = r }; Boost.speed.value = v; Boost.reverb.value = r } label: {
             VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(height: 22); Text(name).font(.caption.weight(.semibold)) }.frame(maxWidth: .infinity).frame(height: 58).background(amount == v && verb == r ? Color.grape.opacity(0.7) : .white.opacity(0.12), in: .rect(cornerRadius: 18, style: .continuous))
         }.buttonStyle(.plain).sensoryFeedback(.selection, trigger: amount == v)
     }
@@ -251,7 +256,7 @@ struct BoostBar: View {
         .accessibilityElement().accessibilityLabel(kind.rawValue + " boost").accessibilityValue("\(Int(amount * 100)) percent")
         .accessibilityAdjustableAction { set(amount + ($0 == .increment ? 0.1 : -0.1)); Bass.shared.keep() }
     }
-    private func set(_ v: Double) { amount = min(max(v, 0), 1); kind.value = amount; if kind == .speed || kind == .reverb { Sounds.shared.touched() } }
+    private func set(_ v: Double) { amount = min(max(v, 0), 1); kind.value = amount }
 }
 struct Scrubber: View {
     @State private var player = Player.shared

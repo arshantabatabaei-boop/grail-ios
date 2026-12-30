@@ -42,7 +42,7 @@ import SwiftUI
         let n = NotificationCenter.default
         bag.append(n.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] m in
             let ended = m.object as? AVPlayerItem
-            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.clip { self.beyond(self.time) } else if self.item?.preview == true { self.stop() } else if self.sleepsAtEnd { self.sleepsAtEnd = false; self.av.pause(); self.seek(0) } else { self.skip(1, wrap: false) } }
+            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.clip { self.beyond(self.time) } else if self.item?.preview == true { self.stop() } else if self.sleepsAtEnd { self.sleepsAtEnd = false; self.av.pause(); self.seek(0) } else if self.repeats { self.seek(0); self.av.play() } else { self.skip(1, wrap: false) } }
         })
         bag.append(n.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] m in
             let i = m.userInfo
@@ -71,6 +71,8 @@ import SwiftUI
         item?.title = s.label; tell()
     }
     var speed: Float = 1 { didSet { av.defaultRate = speed; if playing { av.rate = speed; tell() } } }
+    /// The same song again when it ends. Next still goes to the next one.
+    var repeats = UserDefaults.standard.bool(forKey: "repeats") { didSet { UserDefaults.standard.set(repeats, forKey: "repeats") } }
     /// When the music fades out by itself.
     private(set) var sleepAt: Date?
     private(set) var sleepsAtEnd = false
@@ -106,7 +108,7 @@ import SwiftUI
     func preview(_ v: Video) {
         if item?.id == v.id { toggle(); return }
         // The old song has to leave the player, or pressing play while this one loads would bring it back.
-        load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); Sounds.shared.tune(nil); forget(); fetching = true; clipEnds = .infinity
+        load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); Sounds.shared.tune(v.id); forget(); fetching = true; clipEnds = .infinity
         order = []; time = 0; duration = 0; loading = true
         item = Item(id: v.id, title: v.title, artist: "Preview from YouTube", cover: v.thumb, preview: true)
         load = Task {

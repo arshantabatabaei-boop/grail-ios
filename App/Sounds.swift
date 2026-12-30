@@ -33,7 +33,8 @@ extension Song { @MainActor var label: String { Sound.named(name, Sounds.shared.
     private(set) var book = Book()
     /// Goes up when the sliders were set by something else than a finger.
     private(set) var turn = 0
-    @ObservationIgnored private var usual: Sound?  // the user's own sliders, put back after a song with a saved sound
+    @ObservationIgnored private var usual = 0.0  // the user's own bass, put back after a song with a saved sound
+    @ObservationIgnored private var last: String?
     @ObservationIgnored private var on: (id: String, at: Int)?
     private static let mine = Library.home.appending(path: "sounds.json")
     init() { if let d = try? Data(contentsOf: Sounds.mine), let b = try? JSONDecoder().decode(Book.self, from: d) { book = b } }
@@ -50,41 +51,24 @@ extension Song { @MainActor var label: String { Sound.named(name, Sounds.shared.
     private func set(_ s: Sound) { Boost.bass.value = s.bass ?? 0; Boost.volume.value = s.loud ?? 0; Boost.speed.value = s.speed ?? 0.5; Boost.reverb.value = s.verb ?? 0; turn += 1 }
     var usesSaved: Bool { on != nil }
 
-    @ObservationIgnored private var soon: (song: Song, wait: Task<Void, Never>)?
-    /// Speed and reverb stay with the song by themselves, a moment after the finger rests.
-    func touched() {
-        guard let i = Player.shared.item, !i.preview, let s = Library.shared.songs.first(where: { $0.id == i.id }) else { return }
-        soon?.wait.cancel()
-        soon = (s, Task { [weak self] in try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { self?.settle() } })
-    }
-    func settle() {
-        guard let s = soon?.song else { return }
-        soon?.wait.cancel(); soon = nil
-        let now = Sounds.now(), base = usual ?? Sound(bass: UserDefaults.standard.double(forKey: "boost"), loud: UserDefaults.standard.double(forKey: "loud"))
-        if now.word.isEmpty, now.same(Sound(bass: base.bass, loud: base.loud)) { if of(s) != nil { remove(s) } } else if of(s)?.same(now) != true { save(s) }
-    }
-
-    /// Called when a song starts, and when the Mac saved something new.
+    /// Called when a song starts, and when the Mac saved something new. What the sliders do is only heard: volume, speed
+    /// and reverb are gone with the next song, unless they were saved to this one. Bass stays where it was put.
     func tune(_ id: String?) {
-        settle()
         defer { Player.shared.relabel() }
+        let fresh = id != last; last = id
         let e = id.flatMap { i in Library.shared.songs.first { $0.id == i } }.flatMap(of)
         if let e, let id {
             if on?.id == id, on?.at == e.at { return }
-            if on == nil { usual = Sounds.now() }
+            if on == nil { usual = Boost.bass.value }
             on = (id, e.at); set(e)
         } else if on != nil {
-            on = nil
-            if let usual { set(usual) }
-            usual = nil
-        } else if id != nil, !Sounds.now().word.isEmpty {  // set during a preview: it belongs to no song
-            Boost.speed.value = 0.5; Boost.reverb.value = 0; turn += 1
-        }
+            on = nil; set(Sound(bass: usual))
+        } else if fresh { set(Sound(bass: Boost.bass.value)) }
     }
     func save(_ s: Song) {
         var e = Sounds.now(); let old = Library.trail(s).compactMap { book.songs[$0]?.at }.max() ?? 0
         e.at = max(Int(Date().timeIntervalSince1970), old + 1)
-        if on == nil { usual = Sound(bass: UserDefaults.standard.double(forKey: "boost"), loud: UserDefaults.standard.double(forKey: "loud"), speed: 0.5, verb: 0) }
+        if on == nil { usual = UserDefaults.standard.double(forKey: "boost") }
         book.songs[Note.mark(s.file)] = e; on = (s.id, e.at); turn += 1
         store(); Player.shared.relabel()
     }
@@ -104,7 +88,7 @@ extension Song { @MainActor var label: String { Sound.named(name, Sounds.shared.
         let theirs = (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(Book.self, from: $0) }
         var all = book.songs
         for (k, e) in theirs?.songs ?? [:] where e.at > (all[k]?.at ?? 0) { all[k] = e }
-        if all != book.songs { book.songs = all; try? JSONEncoder().encode(book).write(to: Sounds.mine, options: .atomic); tune(Player.shared.item?.preview == true ? nil : Player.shared.item?.id) }
+        if all != book.songs { book.songs = all; try? JSONEncoder().encode(book).write(to: Sounds.mine, options: .atomic); tune(Player.shared.item?.id) }
         if theirs?.songs != all, !all.isEmpty { try? JSONEncoder().encode(book).write(to: u, options: .atomic) }
     }
 }

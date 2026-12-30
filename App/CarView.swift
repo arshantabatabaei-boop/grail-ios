@@ -6,7 +6,7 @@ struct CarView: View {
     @State private var player = Player.shared
     @State private var bass = 0.0
     @State private var loud = 0.0
-    @State private var before: (Double, Double)?
+    @State private var before: (song: String?, bass: Double, loud: Double)?
     @State private var ready = false
     @State private var sounds = Sounds.shared
     var body: some View {
@@ -38,12 +38,12 @@ struct CarView: View {
         .onChange(of: sounds.turn) { raise() }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
-            before = (Boost.bass.value, Boost.volume.value)
+            before = (player.item?.id, Boost.bass.value, Boost.volume.value)
             raise(); ready = true
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
-            if let before, !sounds.usesSaved { Boost.bass.value = before.0; Boost.volume.value = before.1; Bass.shared.keep() }
+            if let before, !sounds.usesSaved { Boost.bass.value = before.bass; Boost.volume.value = before.song == player.item?.id ? before.loud : 0; Bass.shared.keep() }
         }
     }
     private func raise() {

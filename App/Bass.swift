@@ -7,11 +7,11 @@ final class Bass: @unchecked Sendable {
     static let shared = Bass()
     /// 0 to 1. It starts at 0, which is the song as it is. Written by the slider, read by the audio thread.
     nonisolated(unsafe) var amount: Float = min(1, max(0, UserDefaults.standard.float(forKey: "boost")))
-    /// 0 to 1. Volume past what the phone normally gives, for the car. 0 is the song as it is.
-    nonisolated(unsafe) var loud: Float = min(1, max(0, UserDefaults.standard.float(forKey: "loud")))
+    /// 0 to 1. Volume past what the phone normally gives, for the car. 0 is the song as it is, and every song starts there.
+    nonisolated(unsafe) var loud: Float = 0
     /// 0 to 1. A big room around the song, for slowed + reverb. Not kept between launches.
     nonisolated(unsafe) var verb: Float = 0
-    @MainActor func keep() { if Sounds.shared.usesSaved { return }; UserDefaults.standard.set(amount, forKey: "boost"); UserDefaults.standard.set(loud, forKey: "loud") }
+    @MainActor func keep() { if Sounds.shared.usesSaved { return }; UserDefaults.standard.set(amount, forKey: "boost") }
 
     static func attach(to item: AVPlayerItem) async {
         guard let t = try? await item.asset.loadTracks(withMediaType: .audio).first, let m = mix(t) else { return }

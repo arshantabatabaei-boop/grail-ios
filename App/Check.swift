@@ -194,15 +194,30 @@ struct CheckSheet: View {
             say("sound from the Mac", box.of(a2)?.bass == 0.9)
             box.remove(a2)
             say("sound removed", box.of(a2) == nil && Boost.bass.value == 0)
-            // The name follows speed and reverb by itself, and goes back with them.
+            // Sliders are only heard: nothing is saved by itself, and the next song starts at its normal volume and speed.
             Player.shared.play(b, in: lib.songs)
-            func turn(_ s: Double, _ v: Double) async -> String { Boost.speed.value = s; Boost.reverb.value = v; box.touched(); try? await Task.sleep(for: .milliseconds(600)); return Player.shared.item?.title ?? "" }
-            let n = b.name, w = [await turn(0.25, 0), await turn(0.88, 0), await turn(0.5, 0.4), await turn(0.25, 0.4), await turn(0.5, 0)]
-            say("name follows sound", w == [n + " (Slowed)", n + " (Sped up)", n + " (Reverb)", n + " (Remix)", n] && box.of(b) == nil, w.joined(separator: " | "))
-            Boost.speed.value = 0.25; box.touched(); Player.shared.play(a2, in: lib.songs)
-            say("name stays with its song", b.label == n + " (Slowed)" && Player.shared.item?.title == a2.name && Boost.speed.value == 0.5, b.label + " | " + (Player.shared.item?.title ?? ""))
+            let n = b.name, disk0 = try? Data(contentsOf: file)
+            Boost.volume.value = 0.8; Boost.speed.value = 0.25; Boost.reverb.value = 0.4; Boost.bass.value = 0.3; try? await Task.sleep(for: .milliseconds(700))
+            say("nothing saved by itself", box.of(b) == nil && b.label == n && Player.shared.item?.title == n && (try? Data(contentsOf: file)) == disk0)
+            await lib.scan()
+            say("sliders last for the song", Boost.volume.value > 0.79 && Boost.speed.value < 0.26)
+            Player.shared.play(a2, in: lib.songs)
+            say("next song starts normal", Boost.volume.value == 0 && Boost.speed.value == 0.5 && Boost.reverb.value == 0 && abs(Boost.bass.value - 0.3) < 0.01, "volume \(Boost.volume.value) speed \(Boost.speed.value) bass \(Boost.bass.value)")
+            Player.shared.play(b, in: lib.songs)
+            say("still normal when back", Boost.volume.value == 0 && Boost.speed.value == 0.5)
+            // Save puts it in the song, and its name says so.
+            Boost.bass.value = 0; Boost.speed.value = 0.25; box.save(b)
+            say("name follows saved sound", b.label == n + " (Slowed)" && Player.shared.item?.title == n + " (Slowed)", b.label)
+            box.remove(b)
+            say("name goes back", b.label == n && Player.shared.item?.title == n && Boost.speed.value == 0.5)
+            // Repeat plays the same song again, and Next still moves on.
+            let was = Player.shared.repeats; Player.shared.repeats = true
+            Player.shared.seek(Player.shared.duration - 1.5); try? await Task.sleep(for: .seconds(4))
+            let again = Player.shared.item?.id == b.id && Player.shared.playing && Player.shared.time > 0.3 && Player.shared.time < 6
+            Player.shared.skip(1)
+            say("repeat", again && Player.shared.item?.id != b.id); Player.shared.repeats = was
             say("name never doubled", Sound.named("A (Slowed)", Sound(speed: 0.2)) == "A (Slowed)" && Sound.named("A (Slowed)", Sound(verb: 0.5)) == "A (Remix)" && Sound.named("A (slowed)", Sound(speed: 0.2)) == "A (slowed)" && Sound.named("A", Sound(bass: 0.9)) == "A")
-            box.remove(b); Player.shared.stop()
+            Player.shared.stop()
         }
         do { let l = try await Lyrics.find("SOD", "Drake", 202); say("lyrics", l.lines.count > 20, "\(l.lines.count) lines, timed \(l.timed)") } catch { say("lyrics", false, error.localizedDescription) }
         do { let l = try await Lyrics.find("Passionfruit", "Drake", 298); say("timed lyrics", l.timed && l.lines.count > 20, "\(l.lines.count) lines") } catch { say("timed lyrics", false, error.localizedDescription) }
