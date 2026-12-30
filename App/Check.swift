@@ -1,4 +1,5 @@
 #if DEBUG
+import MediaPlayer
 import AVFoundation
 import SwiftUI
 
@@ -215,7 +216,10 @@ struct CheckSheet: View {
             Player.shared.seek(Player.shared.duration - 1.5); try? await Task.sleep(for: .seconds(4))
             let again = Player.shared.item?.id == b.id && Player.shared.playing && Player.shared.time > 0.3 && Player.shared.time < 6
             Player.shared.skip(1)
-            say("repeat", again && Player.shared.item?.id != b.id); Player.shared.repeats = was
+            say("repeat", again && Player.shared.item?.id != b.id); Player.shared.repeats = false
+            _ = try? await RepeatSong().perform(); let on = Player.shared.repeats, told = MPRemoteCommandCenter.shared().changeRepeatModeCommand.currentRepeatType == .one
+            _ = try? await RepeatSong().perform()
+            say("repeat shortcut", on && told && !Player.shared.repeats); Player.shared.repeats = was
             say("name never doubled", Sound.named("A (Slowed)", Sound(speed: 0.2)) == "A (Slowed)" && Sound.named("A (Slowed)", Sound(verb: 0.5)) == "A (Remix)" && Sound.named("A (slowed)", Sound(speed: 0.2)) == "A (slowed)" && Sound.named("A", Sound(bass: 0.9)) == "A")
             Player.shared.stop()
         }

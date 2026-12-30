@@ -56,6 +56,13 @@ import SwiftUI
         c.togglePlayPauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.toggle() }; return .success }
         c.nextTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.skip(1) }; return .success }
         c.previousTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.back() }; return .success }
+        // Siri, cars and headphones can use this. The lock screen's own player has no place for it on iOS 26.
+        c.changeRepeatModeCommand.currentRepeatType = repeats ? .one : .off
+        c.changeRepeatModeCommand.addTarget { [weak self] e in
+            guard let t = (e as? MPChangeRepeatModeCommandEvent)?.repeatType else { return .commandFailed }
+            MainActor.assumeIsolated { self?.repeats = t != .off }
+            return .success
+        }
         c.changePlaybackPositionCommand.addTarget { [weak self] e in
             guard let t = (e as? MPChangePlaybackPositionCommandEvent)?.positionTime else { return .commandFailed }
             MainActor.assumeIsolated { self?.seek(t) }
@@ -73,7 +80,7 @@ import SwiftUI
     /// Asks the player itself whether it runs: `playing` lags a moment behind a pause.
     var speed: Float = 1 { didSet { guard speed != oldValue else { return }; av.defaultRate = speed; if av.rate != 0 { av.rate = speed; tell() } } }
     /// The same song again when it ends. Next still goes to the next one.
-    var repeats = UserDefaults.standard.bool(forKey: "repeats") { didSet { UserDefaults.standard.set(repeats, forKey: "repeats") } }
+    var repeats = UserDefaults.standard.bool(forKey: "repeats") { didSet { UserDefaults.standard.set(repeats, forKey: "repeats"); MPRemoteCommandCenter.shared().changeRepeatModeCommand.currentRepeatType = repeats ? .one : .off } }
     /// When the music fades out by itself.
     private(set) var sleepAt: Date?
     private(set) var sleepsAtEnd = false

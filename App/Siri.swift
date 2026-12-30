@@ -32,9 +32,19 @@ struct ShuffleSongs: AudioPlaybackIntent {
         return .result()
     }
 }
+/// Can sit on the lock screen or in Control Center as a shortcut button, and works without opening Grail.
+struct RepeatSong: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Repeat This Song"
+    static let description = IntentDescription("Turns repeat on or off in Grail.")
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        Player.shared.repeats.toggle()
+        return .result(dialog: Player.shared.repeats ? "Repeat is on" : "Repeat is off")
+    }
+}
 struct GrailShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: PlaySong(), phrases: ["Play \(\.$song) in \(.applicationName)", "Play \(\.$song) on \(.applicationName)", "Play a song in \(.applicationName)"], shortTitle: "Play Song", systemImageName: "play.fill")
         AppShortcut(intent: ShuffleSongs(), phrases: ["Shuffle \(.applicationName)", "Shuffle my songs in \(.applicationName)", "Play \(.applicationName)"], shortTitle: "Shuffle", systemImageName: "shuffle")
+        AppShortcut(intent: RepeatSong(), phrases: ["Repeat this song in \(.applicationName)", "Repeat in \(.applicationName)"], shortTitle: "Repeat", systemImageName: "repeat.1")
     }
 }
