@@ -65,16 +65,16 @@ struct Record: View {
         Canvas { c, s in
             let m = CGPoint(x: s.width / 2, y: s.height / 2), R = s.width / 2
             func ring(_ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: m.x - r, y: m.y - r, width: r * 2, height: r * 2)) }
-            c.fill(ring(R), with: .color(Color(red: 0.06, green: 0.035, blue: 0.1)))
-            for i in stride(from: R * 0.4, to: R - 3, by: 3) { c.stroke(ring(i), with: .color(Color.grape.opacity(Int(i) % 21 < 3 ? 0.05 : 0.17)), lineWidth: 0.8) }
+            c.fill(ring(R), with: .color(Color(red: 0.035, green: 0.05, blue: 0.1)))
+            for i in stride(from: R * 0.4, to: R - 3, by: 3) { c.stroke(ring(i), with: .color(Color.logo.opacity(Int(i) % 21 < 3 ? 0.05 : 0.17)), lineWidth: 0.8) }
             c.fill(ring(R - 1), with: .conicGradient(Gradient(colors: [.clear, .white.opacity(0.16), .clear, .clear, .white.opacity(0.12), .clear, .clear]), center: m, angle: .degrees(-120)))
-            c.fill(ring(R * 0.34), with: .color(.grape)); c.fill(ring(R * 0.045), with: .color(.night))
+            c.fill(ring(R * 0.34), with: .color(.logo)); c.fill(ring(R * 0.045), with: .color(.night))
         }.drawingGroup().accessibilityHidden(true)
     }
 }
 
 struct Route: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.tintColor = .white; v.activeTintColor = UIColor(Color.grape); return v }
+    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.tintColor = .white; v.activeTintColor = UIColor(Color.logo); return v }
     func updateUIView(_ v: AVRoutePickerView, context: Context) {}
 }
 
@@ -112,7 +112,7 @@ struct NowPlaying: View {
                     Scrubber()
                     HStack {
                         Button { player.repeats.toggle() } label: {
-                            Image(systemName: player.repeats ? "repeat.1" : "repeat").font(.system(size: 20, weight: .semibold)).foregroundStyle(player.repeats ? Color.grape : .white.opacity(0.75)).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 60).contentShape(.rect)
+                            Image(systemName: player.repeats ? "repeat.1" : "repeat").font(.system(size: 20, weight: .semibold)).foregroundStyle(player.repeats ? Color.logo : .white.opacity(0.75)).contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 60).contentShape(.rect)
                         }.accessibilityLabel("Repeat this song").accessibilityValue(player.repeats ? "On" : "Off").sensoryFeedback(.selection, trigger: player.repeats).disabled(player.item?.preview == true)
                         Spacer()
                         Button { player.back() } label: { Image(systemName: "backward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Previous")
@@ -120,8 +120,8 @@ struct NowPlaying: View {
                         Button { player.skip(1) } label: { Image(systemName: "forward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Next")
                         Spacer()
                         Button { line = true } label: {
-                            Image(systemName: "list.bullet").font(.system(size: 20, weight: .semibold)).foregroundStyle(player.queue.isEmpty ? .white.opacity(0.75) : Color.grape).frame(width: 44, height: 60).contentShape(.rect)
-                                .overlay(alignment: .topTrailing) { if !player.queue.isEmpty { Text("\(player.queue.count)").font(.caption2.bold().monospacedDigit()).foregroundStyle(Color.night).padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17).background(Color.grape, in: .capsule).offset(x: 4, y: 8) } }
+                            Image(systemName: "list.bullet").font(.system(size: 20, weight: .semibold)).foregroundStyle(player.queue.isEmpty ? .white.opacity(0.75) : Color.logo).frame(width: 44, height: 60).contentShape(.rect)
+                                .overlay(alignment: .topTrailing) { if !player.queue.isEmpty { Text("\(player.queue.count)").font(.caption2.bold().monospacedDigit()).foregroundStyle(Color.night).padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17).background(Color.logo, in: .capsule).offset(x: 4, y: 8) } }
                         }.accessibilityLabel("Queue").accessibilityValue(player.queue.isEmpty ? "Empty" : "\(player.queue.count) songs")
                     }.buttonStyle(.plain).padding(.horizontal, -6)
                     HStack(spacing: 0) {
@@ -156,7 +156,7 @@ enum Boost: String {
     }
     func text(_ v: Double) -> String { self == .speed ? (v == 0.5 ? "Normal" : String(format: "%.2f×", 0.7 + v * 0.6)) : v < 0.005 ? "Off" : v > 0.995 ? "Max" : "\(Int((v * 100).rounded()))%" }
 }
-/// A round glass button like the ones in Control Center, its name under it. Fills with purple while it is on.
+/// A round glass button like the ones in Control Center, its name under it. Fills with blue while it is on.
 struct ToolFace: View {
     let name: String; let icon: String; let on: Bool
     var level: Double? = nil  // how full the icon is drawn, for icons with waves
@@ -164,11 +164,11 @@ struct ToolFace: View {
         VStack(spacing: 7) {
             Image(systemName: icon, variableValue: level).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
                 .contentTransition(.symbolEffect(.replace)).frame(width: 50, height: 50).toolGlass(on)
-            Text(name).font(.caption2.weight(.semibold)).foregroundStyle(on ? Color.grape : .white.opacity(0.75)).lineLimit(1).fixedSize()
+            Text(name).font(.caption2.weight(.semibold)).foregroundStyle(on ? Color.logo : .white.opacity(0.75)).lineLimit(1).fixedSize()
         }.frame(width: 56).contentShape(.rect)
     }
 }
-extension View { func toolGlass(_ on: Bool) -> some View { glassEffect(on ? .regular.tint(Color.grape.opacity(0.75)).interactive() : .regular.interactive(), in: .circle) } }
+extension View { func toolGlass(_ on: Bool) -> some View { glassEffect(on ? .regular.tint(Color.logo.opacity(0.75)).interactive() : .regular.interactive(), in: .circle) } }
 /// The icon on a small coloured tile, like the rows in Settings.
 struct TileLabel: LabelStyle {
     let color: Color
@@ -211,7 +211,7 @@ struct BoostButton: View {
     }
     private func preset(_ name: String, _ icon: String, _ v: Double, _ r: Double) -> some View {
         Button { withAnimation(.snappy) { amount = v; verb = r }; Boost.speed.value = v; Boost.reverb.value = r } label: {
-            VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(height: 22); Text(name).font(.caption.weight(.semibold)) }.frame(maxWidth: .infinity).frame(height: 58).background(amount == v && verb == r ? Color.grape.opacity(0.7) : .white.opacity(0.12), in: .rect(cornerRadius: 18, style: .continuous))
+            VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(height: 22); Text(name).font(.caption.weight(.semibold)) }.frame(maxWidth: .infinity).frame(height: 58).background(amount == v && verb == r ? Color.logo.opacity(0.7) : .white.opacity(0.12), in: .rect(cornerRadius: 18, style: .continuous))
         }.buttonStyle(.plain).sensoryFeedback(.selection, trigger: amount == v)
     }
 }
@@ -241,7 +241,7 @@ struct BoostBar: View {
         let held = from != nil
         ZStack(alignment: .leading) {
             Capsule().fill(.white.opacity(0.12))
-            Rectangle().fill(LinearGradient(colors: [Color.grape.opacity(0.55), Color.grape.opacity(0.85)], startPoint: .leading, endPoint: .trailing)).frame(width: wide * amount)
+            Rectangle().fill(LinearGradient(colors: [Color.logo.opacity(0.55), Color.logo.opacity(0.85)], startPoint: .leading, endPoint: .trailing)).frame(width: wide * amount)
             HStack {
                 Label(kind.rawValue, systemImage: kind.icon).labelStyle(.titleAndIcon)
                 Spacer()

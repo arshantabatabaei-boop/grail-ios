@@ -24,7 +24,7 @@ struct CarView: View {
             Spacer(minLength: 0)
             Button { player.toggle() } label: {
                 Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 84)).contentTransition(.symbolEffect(.replace)).frame(maxWidth: .infinity).frame(height: 170)
-                    .background(Color.grape.opacity(0.32), in: .rect(cornerRadius: 44, style: .continuous))
+                    .background(Color.logo.opacity(0.32), in: .rect(cornerRadius: 44, style: .continuous))
             }.accessibilityLabel(player.playing ? "Pause" : "Play")
             HStack(spacing: 16) {
                 big("backward.fill", "Previous") { player.back() }

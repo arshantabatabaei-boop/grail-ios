@@ -104,7 +104,7 @@ struct SaveSound: View {
             HStack(spacing: 8) {
                 Button { sounds.save(s) } label: {
                     Label(same ? "Saved to This Song" : have == nil ? "Save to This Song" : "Update Saved Sound", systemImage: same ? "checkmark" : "square.and.arrow.down")
-                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 42).background(same ? .white.opacity(0.08) : Color.grape.opacity(0.35), in: .capsule).contentTransition(.symbolEffect(.replace))
+                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 42).background(same ? .white.opacity(0.08) : Color.logo.opacity(0.35), in: .capsule).contentTransition(.symbolEffect(.replace))
                 }.disabled(same)
                 if have != nil { Button("Remove Saved Sound", systemImage: "trash") { sounds.remove(s) }.labelStyle(.iconOnly).frame(width: 42, height: 42).background(.white.opacity(0.1), in: .circle) }
             }.buttonStyle(.plain).sensoryFeedback(.success, trigger: same) { _, n in n }

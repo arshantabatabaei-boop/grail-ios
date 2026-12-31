@@ -124,7 +124,7 @@ import UIKit
             for wait in [0.0, 0.3, 0.7, 1.5] {
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 guard wants, item?.id == id, !calls.calls.contains(where: { !$0.hasEnded }) else { break }
-                if claim(mix: true) { av.play(); Log.add("played on over another app", bad: false); break }
+                if claim(mix: true) { av.play(); break }
             }
             UIApplication.shared.endBackgroundTask(job)
         }

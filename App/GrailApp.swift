@@ -1,13 +1,13 @@
 import SwiftUI
 
 extension Color {
-    static let night = Color(red: 0.039, green: 0.027, blue: 0.067)
-    static let grape = Color(red: 0.70, green: 0.52, blue: 1.0)
+    static let night = Color(red: 0.027, green: 0.036, blue: 0.067)
+    static let logo = Color(red: 0.29, green: 0.64, blue: 1.0)  // the blue in the icon
 }
 func clock(_ t: Double) -> String { let s = max(0, Int(t.isFinite ? t : 0)); return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60) }
 
 @main struct GrailApp: App {
-    var body: some Scene { WindowGroup { Root().preferredColorScheme(.dark).tint(.grape) } }
+    var body: some Scene { WindowGroup { Root().preferredColorScheme(.dark).tint(.logo) } }
 }
 
 struct Root: View {

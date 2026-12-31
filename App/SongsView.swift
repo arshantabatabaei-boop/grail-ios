@@ -66,10 +66,10 @@ struct SongsView: View {
     }
     private func row(_ s: Song, _ list: [Song]) -> some View {
         SongRow(song: s, cover: lib.cover(s), on: player.item?.id == s.id, playing: player.playing, sound: Sounds.shared.of(s), play: { player.play(s, in: list) }, edit: { edit = s }, kill: { kill = s })
-            .swipeActions(edge: .leading) { Button("Queue", systemImage: "text.badge.plus") { player.enqueue(s) }.tint(.grape) }
+            .swipeActions(edge: .leading) { Button("Queue", systemImage: "text.badge.plus") { player.enqueue(s) }.tint(.logo) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Delete", systemImage: "trash") { kill = s }.tint(.red)
-                Button("Edit", systemImage: "pencil") { edit = s }.tint(.indigo)
+                Button("Edit", systemImage: "pencil") { edit = s }.tint(.gray)
             }
             .listRowBackground(Color.clear)
     }

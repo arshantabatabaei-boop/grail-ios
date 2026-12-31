@@ -39,9 +39,9 @@ struct EditView: View {
                 }
                 Section {
                     TextField("Title", text: $title); TextField("Artist", text: $artist)
-                    Button { find() } label: { HStack { Label("Find Real Name", systemImage: "sparkles").labelStyle(.tile(.purple)); Spacer(); if finding { ProgressView() } } }.disabled(finding || title.isEmpty)
+                    Button { find() } label: { HStack { Label("Find Real Name", systemImage: "sparkles").labelStyle(.tile(.blue)); Spacer(); if finding { ProgressView() } } }.disabled(finding || title.isEmpty)
                 }.autocorrectionDisabled()
-                Section { Toggle(isOn: $bottom) { Label("Keep at Bottom of List", systemImage: "arrow.down.to.line").labelStyle(.tile(.indigo)) } } footer: { Text("Moves the song below Z when Spotify sorts by title.") }
+                Section { Toggle(isOn: $bottom) { Label("Keep at Bottom of List", systemImage: "arrow.down.to.line").labelStyle(.tile(.teal)) } } footer: { Text("Moves the song below Z when Spotify sorts by title.") }
                 Section {
                     NavigationLink { CutView(song: song, keep: $keep) } label: { LabeledContent { Text(keep.map { "Now \(clock($0.reduce(0) { $0 + $1.upperBound - $1.lowerBound }))" } ?? clock(song.duration)) } label: { Label("Cut Song", systemImage: "scissors").labelStyle(.tile(.pink)) } }.disabled(original)
                     if !song.kept.isEmpty { Toggle(isOn: $original) { Label("Bring Back Original Sound", systemImage: "arrow.uturn.backward").labelStyle(.tile(.blue)) }.disabled(keep != nil) }
@@ -343,14 +343,14 @@ struct CutView: View {
                         let n = CGFloat(peaks.count), step = s.width / n
                         for (i, p) in peaks.enumerated() {
                             let t = (Double(i) + 0.5) / Double(n) * d, inside = t >= a && t <= b, h = max(2, CGFloat(p) * s.height * 0.92)
-                            c.fill(Path(roundedRect: CGRect(x: CGFloat(i) * step, y: (s.height - h) / 2, width: max(1, step * 0.6), height: h), cornerRadius: 1), with: .color(inside == remove ? .white.opacity(0.2) : .grape))
+                            c.fill(Path(roundedRect: CGRect(x: CGFloat(i) * step, y: (s.height - h) / 2, width: max(1, step * 0.6), height: h), cornerRadius: 1), with: .color(inside == remove ? .white.opacity(0.2) : .logo))
                         }
                     }
                     if peaks.isEmpty { ProgressView().frame(maxWidth: .infinity) }
                     handle($a, 0...max(0, b - 0.5), w, d, "Start"); handle($b, min(d, a + 0.5)...d, w, d, "End")
                     Rectangle().fill(.white).frame(width: 2).offset(x: at / d * w - 1).allowsHitTesting(false)
                 }.contentShape(.rect).gesture(drag(w, d))
-                // The line's own grip sits under the wave, so it never fights with the purple handles.
+                // The line's own grip sits under the wave, so it never fights with the blue handles.
                 ZStack(alignment: .topLeading) {
                     Color.clear
                     Rectangle().fill(.white).frame(width: 2, height: 12).offset(x: at / d * w - 1)
@@ -373,7 +373,7 @@ struct CutView: View {
             Text("\(clock(at)) / \(clock(song.duration))").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).padding(.top, -14)
             HStack { step("Start", $a, 0...max(0, b - 0.5)); Spacer(); step("End", $b, min(song.duration, a + 0.5)...max(song.duration, 0.1)) }
             Button { listen() } label: { Label(on ? "Stop" : "Listen to Result", systemImage: on ? "stop.fill" : "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.glass).controlSize(.large)
-            Text(!touched ? "Drag the purple handles, or move the white line and tap Start Here or End Here." : left < 3 ? "Leave at least 3 seconds." : "The song will be \(clock(left)) long.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(!touched ? "Drag the blue handles, or move the white line and tap Start Here or End Here." : left < 3 ? "Leave at least 3 seconds." : "The song will be \(clock(left)) long.").foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()
         }
         .padding(20).background(Color.night.ignoresSafeArea())
