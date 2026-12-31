@@ -14,7 +14,7 @@ struct MiniPlayer: View {
                     Cover(url: player.item?.cover, size: 32, radius: 6)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(player.item?.title ?? "").font(.subheadline.weight(.medium))
-                        Text(from == nil ? player.item?.artist ?? "" : "\(clock(player.time)) of \(clock(player.duration))").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text(from == nil ? player.note ?? player.item?.artist ?? "" : "\(clock(player.time)) of \(clock(player.duration))").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }.lineLimit(1)
                     Spacer(minLength: 0)
                 }.contentShape(.rect)
@@ -23,6 +23,7 @@ struct MiniPlayer: View {
             if player.item?.preview == true { Button("Stop", systemImage: "xmark") { player.stop() }.labelStyle(.iconOnly) }
             else { Button("Next", systemImage: "forward.fill") { player.skip(1) }.labelStyle(.iconOnly) }
         }
+        .animation(.snappy, value: player.note)
         .buttonStyle(.plain).padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
         .overlay(alignment: .bottom) {
@@ -84,6 +85,7 @@ struct NowPlaying: View {
     @State private var edit: Song?
     @State private var words = false
     @State private var car = false
+    @State private var line = false
     var body: some View {
         let song = Library.shared.songs.first { $0.id == player.item?.id }
         GeometryReader { g in
@@ -116,7 +118,11 @@ struct NowPlaying: View {
                         Button { player.back() } label: { Image(systemName: "backward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Previous")
                         Spacer(); PlayButton(size: 46).frame(width: 72, height: 72); Spacer()
                         Button { player.skip(1) } label: { Image(systemName: "forward.fill").font(.system(size: 30)).frame(width: 64, height: 60) }.accessibilityLabel("Next")
-                        Spacer(); Color.clear.frame(width: 44, height: 60)  // keeps Play in the middle
+                        Spacer()
+                        Button { line = true } label: {
+                            Image(systemName: "list.bullet").font(.system(size: 20, weight: .semibold)).foregroundStyle(player.queue.isEmpty ? .white.opacity(0.75) : Color.grape).frame(width: 44, height: 60).contentShape(.rect)
+                                .overlay(alignment: .topTrailing) { if !player.queue.isEmpty { Text("\(player.queue.count)").font(.caption2.bold().monospacedDigit()).foregroundStyle(Color.night).padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17).background(Color.grape, in: .capsule).offset(x: 4, y: 8) } }
+                        }.accessibilityLabel("Queue").accessibilityValue(player.queue.isEmpty ? "Empty" : "\(player.queue.count) songs")
                     }.buttonStyle(.plain).padding(.horizontal, -6)
                     HStack(spacing: 0) {
                         BoostButton(kind: .bass); Spacer(minLength: 0); BoostButton(kind: .volume); Spacer(minLength: 0); BoostButton(kind: .speed); Spacer(minLength: 0)
@@ -133,9 +139,10 @@ struct NowPlaying: View {
         .overlay(alignment: .topTrailing) { if player.item?.preview != true { Button("Car Mode", systemImage: "car.fill") { car = true }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large).tint(.white).padding(.trailing, 18) } }
         .fullScreenCover(isPresented: $car) { CarView() }
         #if DEBUG
-        .task { let m = UserDefaults.standard.string(forKey: "check"); if m == "lyrics" { words = true }; if m == "car" { try? await Task.sleep(for: .seconds(1)); car = true } }
+        .task { let m = UserDefaults.standard.string(forKey: "check"); if m == "lyrics" { words = true }; if m == "queue" { try? await Task.sleep(for: .seconds(1)); line = true }; if m == "car" { try? await Task.sleep(for: .seconds(1)); car = true } }
         #endif
         .sheet(item: $edit) { EditView(song: $0) }
+        .sheet(isPresented: $line) { QueueView().presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
     }
 }
 enum Boost: String {

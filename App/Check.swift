@@ -28,7 +28,7 @@ struct CheckSheet: View {
         lib.connect(demo)
         for _ in 0..<100 { try? await Task.sleep(for: .milliseconds(200)); if !lib.reading, !lib.songs.isEmpty { break } }
         if mode == "find" { tab.wrappedValue = 1; return }
-        if ["play", "mini", "lyrics", "car"].contains(mode) { if let s = lib.songs.first(where: { $0.cover }) { Player.shared.play(s, in: lib.songs) }; if mode != "mini" { try? await Task.sleep(for: .seconds(1)); open.wrappedValue = true }; return }
+        if ["play", "mini", "lyrics", "car", "queue"].contains(mode) { if let s = lib.songs.first(where: { $0.cover }) { Player.shared.play(s, in: lib.songs) }; if mode == "queue" { for s in lib.songs.suffix(2) { Player.shared.enqueue(s) } }; if mode != "mini" { try? await Task.sleep(for: .seconds(1)); open.wrappedValue = true }; return }
         if mode == "search" { tab.wrappedValue = 1; return }
         if ["edit", "cover", "adjust", "cut", "clean"].contains(mode) { show.what = mode; show.song = lib.songs.first { $0.cover }; return }
         guard mode == "test" else { return }
@@ -220,6 +220,33 @@ struct CheckSheet: View {
             _ = try? await RepeatSong().perform(); let on = Player.shared.repeats, told = MPRemoteCommandCenter.shared().changeRepeatModeCommand.currentRepeatType == .one
             _ = try? await RepeatSong().perform()
             say("repeat shortcut", on && told && !Player.shared.repeats); Player.shared.repeats = was
+            // The queue comes first, in order, then the list goes on where it was.
+            let q = lib.songs, p = Player.shared
+            if q.count > 4 {
+                p.stop(); p.play(q[0], in: q); p.enqueue(q[3]); p.enqueue(q[4]); p.enqueue(q[2], first: true)
+                let plan = p.queue.map(\.song) == [q[2].id, q[3].id, q[4].id] && p.coming().first?.id == q[1].id
+                p.seek(p.duration - 1.2); try? await Task.sleep(for: .seconds(4))
+                let a = p.item?.id == q[2].id && p.playing
+                p.skip(1); let b2 = p.item?.id == q[3].id
+                p.back(); let c = p.item?.id == q[0].id
+                p.skip(1); let d2 = p.item?.id == q[4].id && p.queue.isEmpty
+                p.skip(1); let e = p.item?.id == q[1].id
+                p.skip(1); let f = p.item?.id == q[2].id
+                say("queue", plan && a && b2 && c && d2 && e && f, "\(plan) \(a) \(b2) \(c) \(d2) \(e) \(f)")
+                p.enqueue(q[0]); p.enqueue(q[0]); p.enqueue(q[1]); p.reorder([2], 0); p.dequeue([1])
+                say("queue moved and removed", p.queue.map(\.song) == [q[1].id, q[0].id]); p.clearQueue()
+                p.stop(); p.enqueue(q[1]); try? await Task.sleep(for: .seconds(1.5))
+                say("queue starts when silent", p.item?.id == q[1].id && p.playing && p.queue.isEmpty)
+            }
+            // Another app takes the sound. This is only the message iOS sends, not a real second app.
+            func cut() { NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]) }
+            let kept = p.over; p.over = true
+            p.stop(); p.play(q[0], in: q); try? await Task.sleep(for: .seconds(1)); cut(); try? await Task.sleep(for: .seconds(1))
+            let shares = p.mixing && p.playing && AVAudioSession.sharedInstance().categoryOptions.contains(.mixWithOthers)
+            p.front(); try? await Task.sleep(for: .milliseconds(500)); let alone = !p.mixing && p.playing
+            p.pause(); try? await Task.sleep(for: .milliseconds(300)); cut(); try? await Task.sleep(for: .seconds(1)); let still = !p.mixing && !p.playing
+            p.over = false; p.toggle(); try? await Task.sleep(for: .milliseconds(500)); cut(); try? await Task.sleep(for: .seconds(1)); let off = !p.mixing
+            say("plays over other apps", shares && alone && still && off, "shares \(shares), alone again \(alone), paused stays paused \(still), off \(off)"); p.over = kept
             say("name never doubled", Sound.named("A (Slowed)", Sound(speed: 0.2)) == "A (Slowed)" && Sound.named("A (Slowed)", Sound(verb: 0.5)) == "A (Remix)" && Sound.named("A (slowed)", Sound(speed: 0.2)) == "A (slowed)" && Sound.named("A", Sound(bass: 0.9)) == "A")
             Player.shared.stop()
         }

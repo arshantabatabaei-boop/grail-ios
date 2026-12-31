@@ -1,6 +1,8 @@
 import AVFoundation
+import CallKit
 import MediaPlayer
 import SwiftUI
+import UIKit
 
 @MainActor @Observable final class Player {
     static let shared = Player()
@@ -42,17 +44,26 @@ import SwiftUI
         let n = NotificationCenter.default
         bag.append(n.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] m in
             let ended = m.object as? AVPlayerItem
-            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.clip { self.beyond(self.time) } else if self.item?.preview == true { self.stop() } else if self.sleepsAtEnd { self.sleepsAtEnd = false; self.av.pause(); self.seek(0) } else if self.repeats { self.seek(0); self.av.play() } else { self.skip(1, wrap: false) } }
+            MainActor.assumeIsolated { guard let self, ended === self.av.currentItem else { return }; if self.clip { self.beyond(self.time) } else if self.item?.preview == true { if !self.popQueue() { self.stop() } } else if self.sleepsAtEnd { self.sleepsAtEnd = false; self.halt(); self.seek(0) } else if self.repeats { self.seek(0); self.run() } else { self.skip(1, wrap: false) } }
         })
         bag.append(n.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] m in
-            let i = m.userInfo
-            guard i?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.ended.rawValue,
-                  AVAudioSession.InterruptionOptions(rawValue: i?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume) else { return }
-            MainActor.assumeIsolated { self?.av.play() }
+            let i = m.userInfo, type = i?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let gone = i?[AVAudioSessionInterruptionReasonKey] as? UInt == AVAudioSession.InterruptionReason.routeDisconnected.rawValue
+            let resume = AVAudioSession.InterruptionOptions(rawValue: i?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0).contains(.shouldResume)
+            MainActor.assumeIsolated {
+                guard let self, self.wants else { return }
+                if type == AVAudioSession.InterruptionType.began.rawValue { if gone { self.wants = false } else { self.playOver() } }
+                else if resume { self.run() }
+            }
+        })
+        bag.append(n.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] m in
+            // Headphones pulled out: iOS pauses the song, and nothing may start it again out loud.
+            guard m.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+            MainActor.assumeIsolated { self?.wants = false }
         })
         let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.av.play() }; return .success }
-        c.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.av.pause() }; return .success }
+        c.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.run() }; return .success }
+        c.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.halt() }; return .success }
         c.togglePlayPauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.toggle() }; return .success }
         c.nextTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.skip(1) }; return .success }
         c.previousTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.back() }; return .success }
@@ -89,19 +100,78 @@ import SwiftUI
     private func doze() {
         guard let left = sleepAt?.timeIntervalSinceNow else { return }
         if left < -2 { sleep(minutes: nil) }  // it ran out while paused, and someone pressed play again
-        else if left <= 0 { av.pause(); sleep(minutes: nil) }
+        else if left <= 0 { halt(); sleep(minutes: nil) }
         else { av.volume = Float(min(1, left / 15)) }
     }
+    // MARK: Playing over other apps
+    /// A video in another app stops the song. With this on, the song comes straight back and plays on top of it.
+    var over = UserDefaults.standard.object(forKey: "over") as? Bool ?? true { didSet { UserDefaults.standard.set(over, forKey: "over"); if !over, mixing { claim(mix: false) } } }
+    /// Sharing the sound with another app. The lock screen shows the other app's buttons then, so Grail only shares while it has to.
+    @ObservationIgnored private(set) var mixing = false
+    @ObservationIgnored private var wants = false  // the person wants music, whatever iOS did to it
+    @ObservationIgnored private let calls = CXCallObserver()
+    private func run() { wants = true; if mixing, UIApplication.shared.applicationState == .active { claim(mix: false) }; av.play() }
+    private func halt() { wants = false; av.pause() }
+    @discardableResult private func claim(mix: Bool) -> Bool {
+        let s = AVAudioSession.sharedInstance()
+        do { try s.setCategory(.playback, mode: .default, options: mix ? [.mixWithOthers] : []); try s.setActive(true); mixing = mix; return true }
+        catch { Log.add("sound session, sharing \(mix): \(error.localizedDescription)", bad: true); return false }
+    }
+    private func playOver() {
+        guard over else { return }
+        let id = item?.id, job = UIApplication.shared.beginBackgroundTask()
+        Task {
+            for wait in [0.0, 0.3, 0.7, 1.5] {
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                guard wants, item?.id == id, !calls.calls.contains(where: { !$0.hasEnded }) else { break }
+                if claim(mix: true) { av.play(); Log.add("played on over another app", bad: false); break }
+            }
+            UIApplication.shared.endBackgroundTask(job)
+        }
+    }
+    /// Grail is on the screen again: the lock screen buttons are its own again.
+    func front() { if mixing { if !claim(mix: false) { claim(mix: true) }; if wants { av.play() } } }
+
+    // MARK: Queue
+    struct Next: Identifiable, Equatable { let id = UUID(); let song: String }
+    /// Songs picked to come before the rest of the list.
+    private(set) var queue: [Next] = []
+    /// Said for a moment in the small player.
+    private(set) var note: String?
+    @ObservationIgnored private var place: String?  // where the list goes on after the queue
+    @ObservationIgnored private var hush: Task<Void, Never>?
+    func enqueue(_ s: Song, first: Bool = false) {
+        if item == nil { play(s, in: [s]); return }
+        queue.insert(Next(song: s.id), at: first ? 0 : queue.count)
+        note = first ? "Plays next" : "Added to queue"
+        hush?.cancel(); hush = Task { try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { note = nil } }
+    }
+    func dequeue(_ at: IndexSet) { queue.remove(atOffsets: at) }
+    func reorder(_ from: IndexSet, _ to: Int) { queue.move(fromOffsets: from, toOffset: to) }
+    func clearQueue() { queue = [] }
+    /// Plays this one now. The ones before it stay in line.
+    func jump(_ n: Next) { guard let s = Library.shared.songs.first(where: { $0.id == n.song }) else { return }; queue.removeAll { $0.id == n.id }; go(s) }
+    /// What the list plays after the queue.
+    func coming(_ most: Int = 30) -> [Song] {
+        guard let i = order.firstIndex(of: place ?? "") else { return [] }
+        let all = Dictionary(Library.shared.songs.map { ($0.id, $0) }) { a, _ in a }
+        return Array(order[(i + 1)...].lazy.compactMap { all[$0] }.prefix(most))
+    }
+    func playFromList(_ s: Song) { place = s.id; go(s) }
+    private func popQueue() -> Bool {
+        while !queue.isEmpty { let n = queue.removeFirst(); if let s = Library.shared.songs.first(where: { $0.id == n.song }), Library.shared.url(s) != nil { go(s); return true } }
+        return false
+    }
     private func start(_ u: URL) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // From the background iOS may refuse to stop another app's sound. Then the song shares it.
+        if !mixing || UIApplication.shared.applicationState == .active || !AVAudioSession.sharedInstance().isOtherAudioPlaying { if !claim(mix: false), over { claim(mix: true) } }
         seeking = false
         av.replaceCurrentItem(with: fresh(u))
-        av.play()
+        run()
     }
     func play(_ s: Song, in list: [Song]) {
         if item?.id == s.id { toggle(); return }
-        order = list.map(\.id)
+        order = list.map(\.id); place = s.id
         go(s)
     }
     private func go(_ s: Song) {
@@ -116,8 +186,8 @@ import SwiftUI
     func preview(_ v: Video) {
         if item?.id == v.id { toggle(); return }
         // The old song has to leave the player, or pressing play while this one loads would bring it back.
-        load?.cancel(); av.pause(); av.replaceCurrentItem(with: nil); Sounds.shared.tune(v.id); forget(); fetching = true; clipEnds = .infinity
-        order = []; time = 0; duration = 0; loading = true
+        load?.cancel(); halt(); av.replaceCurrentItem(with: nil); Sounds.shared.tune(v.id); forget(); fetching = true; clipEnds = .infinity
+        order = []; place = nil; time = 0; duration = 0; loading = true
         item = Item(id: v.id, title: v.title, artist: "Preview from YouTube", cover: v.thumb, preview: true)
         load = Task {
             // Both at once: the beginning plays within a second, and the whole song takes over when that runs out.
@@ -157,7 +227,7 @@ import SwiftUI
         time = t
         if full != nil { takeOver(at: t) }
         else if let e = failed, let i = item { fail(Video(id: i.id, title: i.title, channel: "", length: ""), e) }
-        else { stuck = true; fetching = true; loading = true; av.pause() }
+        else { stuck = true; fetching = true; loading = true; halt() }
     }
     private func forget() { fetching = false; broke = nil; clip = false; stuck = false; full = nil; failed = nil }
     /// Where a preview's sound comes from. The checks put a file here instead of YouTube.
@@ -177,19 +247,22 @@ import SwiftUI
             Task { @MainActor in self?.fail(v, e) }
         }
     }
-    func toggle() { if fetching { return }; playing ? av.pause() : av.play() }
-    func pause() { av.pause() }
-    func stop() { load?.cancel(); forget(); av.pause(); av.replaceCurrentItem(with: nil); item = nil; Sounds.shared.tune(nil); loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+    func toggle() { if fetching { return }; playing ? halt() : run() }
+    func pause() { halt() }
+    func stop() { load?.cancel(); forget(); halt(); av.replaceCurrentItem(with: nil); item = nil; Sounds.shared.tune(nil); loading = false; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
     func seek(_ t: Double) { if clip, t >= clipEnds { beyond(t); return }; time = t; seeking = true; av.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in Task { @MainActor in guard done else { return }; self?.seeking = false; self?.tell() } } }
     func back() { if time > 3 { seek(0) } else { skip(-1) } }
     func skip(_ n: Int, wrap: Bool = true) {
         let l = Library.shared.songs
-        guard let id = item?.id, let i = order.firstIndex(of: id), !order.isEmpty else { return }
+        if n > 0, popQueue() { return }
+        guard let id = item?.id, let i = order.firstIndex(of: place ?? id) else { if !wrap { halt(); seek(0) }; return }
+        // Back from a queued song goes to the song before the queue.
+        if n < 0, id != order[i], let s = l.first(where: { $0.id == order[i] }) { go(s); return }
         var k = i
         for _ in order {
             k += n
-            if !order.indices.contains(k) { if !wrap { av.pause(); seek(0); return }; k = (k + order.count) % order.count }
-            if let s = l.first(where: { $0.id == order[k] }) { go(s); return }
+            if !order.indices.contains(k) { if !wrap { halt(); seek(0); return }; k = (k + order.count) % order.count }
+            if let s = l.first(where: { $0.id == order[k] }) { place = s.id; go(s); return }
         }
     }
     /// The song was saved under a new file name: keep playing from the same spot.
@@ -198,10 +271,10 @@ import SwiftUI
         let t = min(time, max(0, s.duration - 1)), on = playing
         item = Item(id: s.id, title: s.label, artist: s.artist, cover: Library.shared.cover(s)); duration = s.duration
         av.replaceCurrentItem(with: fresh(u)); seek(t)
-        if on { av.play() }
+        if on { run() }
         tell()
     }
-    func gone(_ id: String) { if item?.id == id { stop() } }
+    func gone(_ id: String) { queue.removeAll { $0.song == id }; if item?.id == id { stop() } }
     private func tell() {
         guard let item else { return }
         var i: [String: Any] = [MPMediaItemPropertyTitle: item.title, MPMediaItemPropertyArtist: item.artist, MPMediaItemPropertyPlaybackDuration: duration,

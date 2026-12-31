@@ -35,6 +35,7 @@ struct SongsView: View {
             .overlay { empty(list) }
             .navigationTitle("Songs")
             .searchable(text: $query, prompt: "Your songs")
+            .sensoryFeedback(.success, trigger: player.queue.count) { a, b in b > a }
             .refreshable { await lib.scan() }
             .toolbar { menu }
             .sheet(item: $edit) { EditView(song: $0) }
@@ -65,6 +66,7 @@ struct SongsView: View {
     }
     private func row(_ s: Song, _ list: [Song]) -> some View {
         SongRow(song: s, cover: lib.cover(s), on: player.item?.id == s.id, playing: player.playing, sound: Sounds.shared.of(s), play: { player.play(s, in: list) }, edit: { edit = s }, kill: { kill = s })
+            .swipeActions(edge: .leading) { Button("Queue", systemImage: "text.badge.plus") { player.enqueue(s) }.tint(.grape) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button("Delete", systemImage: "trash") { kill = s }.tint(.red)
                 Button("Edit", systemImage: "pencil") { edit = s }.tint(.indigo)
@@ -82,6 +84,7 @@ struct SongsView: View {
         Menu("More", systemImage: "ellipsis") {
             Picker("Sort By", selection: $sort) { Label("Title", systemImage: "textformat").tag("title"); Label("Artist", systemImage: "music.mic").tag("artist"); Label("Recently Added", systemImage: "clock").tag("added") }
             Divider()
+            Toggle("Keep Playing Over Other Apps", systemImage: "square.stack.3d.up.fill", isOn: $player.over)
             Button("Clean Up Names", systemImage: "sparkles") { clean = true }.disabled(lib.songs.isEmpty)
             Button("Change Folder", systemImage: "folder") { pick = true }
         }
@@ -110,6 +113,9 @@ struct SongRow: View {
             if let sound { Image(systemName: "slider.horizontal.3").font(.footnote).foregroundStyle(.tint).accessibilityLabel("Saved sound: \(sound.text)") }
             Menu {
                 if let sound { Section("Saved sound: " + (sound.text.isEmpty ? "Normal" : sound.text)) { Button("Remove Saved Sound", systemImage: "slider.horizontal.3") { Sounds.shared.remove(song) } } }
+                Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { Player.shared.enqueue(song, first: true) }
+                Button("Add to Queue", systemImage: "text.badge.plus") { Player.shared.enqueue(song) }
+                Divider()
                 Button("Edit", systemImage: "pencil", action: edit)
                 Button("Delete", systemImage: "trash", role: .destructive, action: kill)
             } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 44).contentShape(.rect) }

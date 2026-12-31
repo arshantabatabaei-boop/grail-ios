@@ -41,7 +41,7 @@ struct Root: View {
             }
         }
         .onChange(of: lib.songs.map(\.title)) { GrailShortcuts.updateAppShortcutParameters() }
-        .onChange(of: phase, initial: true) { _, p in if p == .active { Net.begin() } }
+        .onChange(of: phase, initial: true) { _, p in if p == .active { Net.begin(); Player.shared.front() } }
         .task(id: phase) { while phase == .active, !Task.isCancelled { await lib.scan(); try? await Task.sleep(for: .seconds(8)) } }  // the Mac may save songs meanwhile
         #if DEBUG
         .task { await Check.run(tab: $tab, open: $open) }
